@@ -31,6 +31,11 @@
   <exec_depend>foxglove_bridge</exec_depend>
   <exec_depend>ros2bag</exec_depend>
   <exec_depend>rosbag2_storage_mcap</exec_depend>
+  <!-- scripts/plot_patrol.py (bag -> trajectory figures) and the launch
+       file's config peek for the forest_scenery block -->
+  <exec_depend>rosbag2_py</exec_depend>
+  <exec_depend>python3-matplotlib</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

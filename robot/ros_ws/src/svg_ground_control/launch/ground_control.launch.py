@@ -30,6 +30,13 @@
     ros2 launch svg_ground_control ground_control.launch.py \
         record_bag:=true bag_dir:=/bags bag_prefix:=squeeze_c2
 
+    # Patrol demo: helicopter intruder on a randomised loop, two CBF
+    # avoiders, forest backdrop (the config's forest_scenery block), a new
+    # loop every launch (scenario_seed:=-1) or a repeatable one (:=<n>):
+    ros2 launch svg_ground_control ground_control.launch.py \
+        config:=<share>/config/patrol_helicopter.yaml use_mocap:=false \
+        scenario_seed:=-1 record_bag:=true bag_prefix:=patrol
+
 Teleop is NOT started here by default. Start it first, in its own terminal,
 and check the printed stick readings before bringing up the commander:
     ros2 launch svg_ground_control teleop.launch.py config:=<same config>
@@ -39,6 +46,8 @@ does so only when the run has teleop drones. The device is the
 `teleop_controller` parameter (config `safe_teleop` block or
 `teleop_controller:=`), an entry of `safe_teleop/controllers.py` (xbox_usb).
 """
+
+import yaml
 
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, ExecuteProcess, LogInfo,
@@ -96,6 +105,35 @@ def bag_recorder(context) -> list:
     ]
 
 
+def scenery_nodes(context, config_path: str) -> list:
+    """The forest backdrop (svg_ground_control/forest_scenery.py), markers only.
+
+    `scenery:=auto` (default) starts it when the config has a `forest_scenery`
+    block, `forest` always, `none` never. It commands nothing and its trees
+    stand outside the clearing, so it is harmless next to real drones.
+    """
+    choice = LaunchConfiguration('scenery').perform(context).strip().lower()
+    if choice in ('none', 'false', 'off', ''):
+        return []
+    if choice == 'auto':
+        try:
+            with open(config_path) as f:
+                has_block = 'forest_scenery' in (yaml.safe_load(f) or {})
+        except (OSError, yaml.YAMLError):
+            has_block = False
+        if not has_block:
+            return []
+    return [
+        Node(
+            package='svg_ground_control',
+            executable='forest_scenery',
+            name='forest_scenery',
+            output='screen',
+            parameters=[config_path],
+        ),
+    ]
+
+
 def launch_setup(context, *args, **kwargs):
     config = LaunchConfiguration('config')
     config_path = config.perform(context)
@@ -111,10 +149,14 @@ def launch_setup(context, *args, **kwargs):
         commander_params.append({'scenario': scenario})
     if teleop_drones:
         commander_params.append({'teleop_drones': teleop_drones})
+    scenario_seed = LaunchConfiguration('scenario_seed').perform(context).strip()
+    if scenario_seed:
+        commander_params.append({'scenario_seed': int(scenario_seed)})
 
     teleop_names = config_teleop_drones(config_path, teleop_drones)
 
-    return teleop_nodes(context, config_path, teleop_names) + bag_recorder(context) + [
+    return (teleop_nodes(context, config_path, teleop_names) + bag_recorder(context)
+            + scenery_nodes(context, config_path)) + [
         Node(
             package='svg_ground_control',
             executable='swarm_commander',
@@ -194,7 +236,18 @@ def generate_launch_description():
             'scenario', default_value='',
             description='Override the scenario from the config: hover, '
                         'random_walk, random_goals, head_on, antipodal, squeeze, '
-                        'figure_eight, goal_sequence'),
+                        'figure_eight, goal_sequence, patrol'),
+        DeclareLaunchArgument(
+            'scenario_seed', default_value='',
+            description='Override scenario_seed from the config: the seed of '
+                        'the random scenarios and of the patrol loop; -1 = a '
+                        'new seed on every launch (logged, and in the status '
+                        'snapshot)'),
+        DeclareLaunchArgument(
+            'scenery', default_value='auto',
+            description='Forest backdrop markers on /svg/viz/scenery: auto '
+                        '(when the config has a forest_scenery block), '
+                        'forest, or none'),
         DeclareLaunchArgument(
             'teleop_drones', default_value='',
             description='Override teleop_drones from the config: comma-'
