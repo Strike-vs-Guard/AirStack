@@ -69,10 +69,12 @@ Five executables (`robot/ros_ws/src/svg_ground_control/svg_ground_control/`):
 | Script | Node | What it does |
 |---|---|---|
 | `swarm_commander.py` | `swarm_commander` | **The brain.** 20 Hz loop: build each drone's *nominal* velocity (from the scenario or teleop) → run the **CBF safety filter** → publish a per-drone command (real: reference position + velocity + acceleration; sim: velocity). Owns each drone's reference point, takeoff/start/hold/land/reset_fence services, the geofence, and the RViz markers. |
-| `scenarios.py` | (library) | Nominal-velocity policies: `hover`, `goal`, `random_walk`, `random_goals`, `head_on`, `antipodal`, `squeeze`. Pure NumPy, ported from `~/drone_soccer`. |
+| `scenarios.py` | (library) | Nominal-velocity policies: `hover`, `goal`, `random_walk`, `random_goals`, `head_on`, `antipodal`, `squeeze`, `figure_eight`, `goal_sequence`, `patrol`. Pure NumPy, ported from `~/drone_soccer`. |
 | `trajectory.py` | (library) | The go-to-goal law: PX4-style braking law + acceleration-limited reference profile (`goal_accel_mps2`, `goal_settle_s`). See [C1](#c1-single-drone-goal-goal_singleyaml). |
 | `cbf_filter.py` | (library) | The velocity-CBF collision filter (`filter_velocities`), a verbatim port of `drone_soccer/cbf.py`. |
 | `mocap_bridge.py` | `mocap_bridge` | Hardware only: `/{name}/pose` (mocap) → `/{name}/fmu/visual_odometry_in` for the PX4 EKF. |
+| `forest_scenery.py` | `forest_scenery` | Decorative: a forest floor and trees as markers on `/svg/viz/scenery` (`forest.py` layout, shared with the Isaac launcher's `SVG_SCENERY=forest`). Started by the launch when the config has a `forest_scenery` block (`scenery:=auto|forest|none`). Commands nothing. See [A7](#a7-patrol-demo--helicopter-intruder-forest-rosbag--plots-patrol_helicopteryaml). |
+| `helicopter_mesh.py` | (library) | The helicopter avatar's geometry: `meshes/helicopter_*.stl` for the markers (`helicopter_drones`), the same parts as USD meshes in Isaac (`SVG_HELICOPTER_DRONES`). |
 | `safe_teleop/` | `safe_teleop` | Gamepad teleop for one `teleop_drones` drone: `/joy` → altitude-held ENU velocity on the teleop topic. Device = `teleop_controller` (`xbox_usb`; registry `safe_teleop/controllers.py`). See [teleop.md](teleop.md). |
 
 **Data flow inside `swarm_commander` each tick:**
@@ -143,6 +145,8 @@ For each drone `{name}` (e.g. `drone_1`):
 | `/{name}/pose` | in | `geometry_msgs/PoseStamped` | mocap → mocap_bridge (hardware) |
 | `/{name}/fmu/visual_odometry_in` | out | `nav_msgs/Odometry` | mocap_bridge → px4_interface (hardware) |
 | `/svg/viz/markers` | out | `visualization_msgs/MarkerArray` | commander → RViz (all drones, world frame) |
+| `/svg/viz/scenery` | out | `visualization_msgs/MarkerArray` (latched) | forest_scenery → RViz / Foxglove (backdrop only) |
+| `/svg/patrol_command` | in | `std_msgs/String` | you → commander (`patrol` scenario: `pause`, `resume`, `reseed [n]`) |
 | `/swarm_commander/{takeoff,start,hold,land,reset_fence}` | call | `std_srvs/Trigger` | you → commander |
 
 The state topic is the same for sim and real; only the command topic/service
@@ -266,6 +270,16 @@ drone. Drones spawn at x = −2, 0, +2 (this is why the sim configs set
 > `ISAAC_SIM_HEADLESS=true`. (When launched via `./airstack.sh up` with
 > `AUTOLAUNCH=true`, set `ISAAC_SIM_HEADLESS=true` in `.env` instead.)
 >
+> **Real time (`SVG_REALTIME`, default `true`).** The launcher paces its loop
+> so simulated time never runs ahead of the wall clock. It has to: headless
+> with no cameras this machine steps the sim **2.5× faster than real time**
+> (`/clock` vs wall, odometry at 76 Hz instead of 30), while the commander
+> runs on the wall clock — every velocity it commands is then flown 2.5× too
+> fast as the commander and its CBF see it (first patrol flight, 2026-11-19:
+> a 4 m climb at 0.8 m/s done in 2 s). With the pacing the factor is 1.02.
+> `SVG_REALTIME=false` gives the old free-running loop. Check with
+> `ros2 topic hz /drone_1/odometry_conversion/odometry` (≈ 30 Hz = real time).
+>
 > ⚠️ **Headless does NOT fix an RTX renderer segfault.** If Isaac crashes with a
 > `Segmentation fault` whose backtrace is in `librtx.scenedb.plugin.so` /
 > `libcarb.scenerenderer-rtx.plugin.so` at `carbOnPluginStartup` — and it still
@@ -358,6 +372,109 @@ ros2 service call /swarm_commander/start   std_srvs/srv/Trigger   # scenario liv
 ros2 service call /swarm_commander/hold    std_srvs/srv/Trigger   # PANIC freeze
 ros2 service call /swarm_commander/land    std_srvs/srv/Trigger   # descend+disarm
 ```
+
+### A7. Patrol demo — helicopter intruder, forest, rosbag + plots (`patrol_helicopter.yaml`)
+
+**The demo.** `drone_3` is the **intruder**, drawn as a **helicopter** (same
+quadrotor dynamics underneath): it patrols a racetrack-shaped beat whose
+waypoints are moved at random on every lap and every run, and never yields
+(CBF-exempt). `drone_1` and `drone_2` are the **avoiders**: each shuttles
+along its own lane straight across the beat and leaves each end at the moment
+that puts it on the helicopter's flank. Nothing in their path avoids it — the
+**CBF alone** turns them behind the helicopter, and they carry on to the far
+end. A forest stands around the flight volume (visual only). Scenario
+`patrol` ([scenarios.py](svg_ground_control/scenarios.py) `PatrolScenario`),
+config [patrol_helicopter.yaml](config/patrol_helicopter.yaml).
+
+One tmux pane per block. Panes 2–5 are robot-container shells
+(`./airstack.sh connect robot` gives the 8-pane `bringup` window; or
+`--command=bash` per terminal).
+
+```bash
+# 0. host, once: containers up (.env: COMPOSE_PROFILES="desktop,isaac-sim", AUTOLAUNCH="false", NUM_ROBOTS="1")
+cd ~/AirStack && ./airstack.sh up && ./airstack.sh status
+```
+```bash
+# PANE 1 — Isaac Sim  (cd ~/AirStack && ./airstack.sh connect isaac-sim --command=bash)
+# ISAAC_SIM_HEADLESS=false opens the viewport: forest, two quadrotors, one helicopter.
+# =true runs the identical sim with no window (watch in Foxglove / RViz instead).
+NUM_ROBOTS=3 SVG_DOMAIN_ID=1 PLAY_SIM_ON_START=true ISAAC_SIM_HEADLESS=false \
+SVG_SCENERY=forest SVG_HELICOPTER_DRONES=drone_3 \
+PYTHONPATH="$ISAAC_SIM_PYTHONPATH" \
+/isaac-sim/python.sh /isaac-sim/AirStack/simulation/isaac-sim/launch_scripts/svg_multi_drone_single_domain.py \
+  --ext-folder ~/.local/share/ov/data/documents/Kit/shared/exts
+# wait for:  [svg_multi_drone] forest: 150 trees ...   drone_3: helicopter body ...   3x "Ready for takeoff!"
+```
+```bash
+# PANE 2 — build once + the three MAVROS interfaces
+cd ~/AirStack/robot/ros_ws && bws --packages-select svg_ground_control && sws
+./src/svg_ground_control/scripts/launch_sim_interfaces.sh 3
+# ready when (any other pane):  ros2 topic hz /drone_3/odometry_conversion/odometry   -> ~30 Hz
+```
+```bash
+# PANE 3 — the commander (+ forest markers, Foxglove bridge on ws://localhost:8765, rosbag)
+cd ~/AirStack/robot/ros_ws && sws
+ros2 launch svg_ground_control ground_control.launch.py \
+  config:=$(ros2 pkg prefix svg_ground_control)/share/svg_ground_control/config/patrol_helicopter.yaml \
+  use_mocap:=false use_led:=false scenario_seed:=-1 record_bag:=true bag_prefix:=patrol
+# the log names the run:  patrol: seed 9342771, intruder drone_3 on a 15.6 m loop at 1.00 m/s ...
+# scenario_seed:=-1 = a new random patrol every launch; scenario_seed:=9342771 repeats that one.
+```
+```bash
+# PANE 4 — fly
+cd ~/AirStack/robot/ros_ws && sws
+ros2 service call /swarm_commander/takeoff std_srvs/srv/Trigger   # all three climb to 1.5 m and hold
+ros2 service call /swarm_commander/start   std_srvs/srv/Trigger   # helicopter patrols, avoiders cross
+# ... let it run a minute or two (pane 3 logs every "patrol: drone_1 leaves for ... (intercept)") ...
+ros2 service call /swarm_commander/land    std_srvs/srv/Trigger   # then Ctrl-C PANE 3: closes the bag
+# optional, while flying:
+ros2 topic pub --once /svg/patrol_command std_msgs/msg/String "{data: reseed}"   # a new random beat from the next waypoints on
+ros2 topic pub --once /svg/patrol_command std_msgs/msg/String "{data: pause}"    # helicopter holds, avoiders stay put ("resume")
+ros2 service call /swarm_commander/hold    std_srvs/srv/Trigger                  # PANIC: everyone brakes and holds
+```
+```bash
+# PANE 5 — draw the run that was just recorded (bag at ~/AirStack/robot/ros_ws/bags/patrol_<stamp>)
+cd ~/AirStack/robot/ros_ws && sws
+python3 src/svg_ground_control/scripts/plot_patrol.py $(ls -d bags/patrol_2* | tail -1)
+#   -> bags/patrol_<stamp>/patrol_trajectory.png  (top-down paths, separation over time, altitude)
+# several runs -> every run + the aggregate figure:
+python3 src/svg_ground_control/scripts/plot_patrol.py --each bags/patrol_2*
+#   -> bags/patrol_aggregate_<N>runs.png
+```
+
+**Many runs in one go** (stop the commander of pane 3 first — the script
+starts its own, one per run, each with a different seed and its own bag, then
+plots everything):
+
+```bash
+cd ~/AirStack/robot/ros_ws && sws
+python3 src/svg_ground_control/scripts/patrol_runs.py --runs 8 --duration 75
+#   --seed 101 (first seed, then +1; default from the clock)  --foxglove (bridge on, to watch)
+#   SIM ONLY: it takes off on its own, so it refuses unless every drone's mode is "sim".
+```
+
+**Watch it.** Foxglove: connect to `ws://localhost:8765` with the
+[svg_basestation.json](foxglove/svg_basestation.json) layout
+([F1](#f1-studio-on-the-host-default)) — the 3D panel shows the helicopter
+(red-brown while the mission runs, rotor turning), the avoiders (blue, their
+keep-out spheres), the patrol loop ahead of the helicopter and the two lanes
+(`path` markers) and the forest (`/svg/viz/scenery`). RViz: the shipped
+`svg_drones.rviz` has the scenery display too. Isaac viewport: the default
+camera looks at the clearing from the south-east (`SVG_CAMERA="ex,ey,ez,tx,ty,tz"`
+to move it; `SVG_SCREENSHOT_DIR=/tmp/shots` saves a frame every 10 s).
+
+**What the numbers mean** (all in the config, commented):
+
+| Parameter | Value | Effect |
+|---|---|---|
+| `patrol_waypoints` / `patrol_jitter_m` | racetrack 2.1 × 6 m / ±0.45, ±0.5, ±0.05 m | the beat, and how far each waypoint moves per lap |
+| `scenario_seed` | `-1` | new patrol every launch; the seed is logged and in `/svg/commander_status` |
+| `patrol_intruder_speed_mps` / `scenario_speed_mps` | 1.0 / 1.2 | helicopter / avoiders (the latter live via `ros2 param set`) |
+| `patrol_avoider_routes` | two lanes across the beat, 2.7 m apart, all at 1.5 m | one altitude ⇒ the dodge is a **sidestep**; different altitudes ⇒ the avoiders duck under / over the helicopter (first flights: down to 0.35 m) |
+| `patrol_intercept_behind_s` | 1.0 | where the avoider is aimed: 0 = dead on (it then arrives in front of an obstacle that never yields and is pushed along ahead of it for 3–4 m), 1 s = the flank (a short dodge behind the helicopter) |
+| `cbf_alpha` | 1.0 | sim drones follow a velocity command ~0.6 s late; 1.0 keeps them outside the 1.1 m keep-out, 1.5 lets them dip to ~0.95 m |
+| `velocity_heading_kp` + `sim_velocity_command_frame: body` | 1.5 | the helicopter's nose follows its path. The sim interface flies velocity in the drone's **yaw frame**, so a yawing sim drone needs `body` (the commander refuses `velocity_heading_kp > 0` without it) |
+| `helicopter_drones` | `drone_3` | marker mesh only |
 
 ---
 
@@ -1427,6 +1544,52 @@ pair go around it). All-sim rehearsal: copy the block into `swarm_sim.yaml`
 with `drone_modes: "sim,sim,sim"` (sim drones fly the velocity-only law; no
 feedforward, so expect a looser eight).
 
+### C8. Patrol — helicopter intruder vs two avoiders on hardware (`patrol_helicopter_real.yaml`)
+
+The [A7](#a7-patrol-demo--helicopter-intruder-forest-rosbag--plots-patrol_helicopteryaml)
+demo with real avoiders. Same scenario, same geometry (it was laid out
+inside the lab geofence), real-drone gains; `drone_modes` picks the mix:
+
+| `drone_modes` | What flies | Also needed |
+|---|---|---|
+| `"real,real,sim"` (the config's default) | two Starlings avoid a **simulated** helicopter | Isaac for drone_3 + its MAVROS interface; `drone_position_offsets` third row = its spawn `2,0,0` |
+| `"real,real,real"` | three Starlings; drone_3 flies the patrol | third offset row `0,0,0`; `velocity_heading_kp: 0.0` |
+
+> ⚠️ **Not flown on hardware yet** (as of 2026-11-19): scenario, timing and
+> CBF gains were validated in simulation only. First hardware run: one
+> avoider at a time, `scenario_speed_mps` 0.6, thumb on the RC kill switch.
+> The intruder never yields — with a real intruder three aircraft rely on the
+> two avoiders' CBF alone. `scripts/patrol_runs.py` refuses anything that is
+> not all-sim; fly this by hand.
+
+```bash
+# 0. drone_1, drone_2 connected + verified (Part B); their interfaces:
+ros2 launch svg_ground_control real_interfaces.launch.py drones:=drone_1,drone_2
+# 1. the simulated helicopter  [isaac-sim container]. The real avoiders show up as avatars.
+NUM_ROBOTS=3 SVG_DOMAIN_ID=1 DRONE_MODES="real,real,sim" PLAY_SIM_ON_START=true ISAAC_SIM_HEADLESS=false \
+SVG_SCENERY=forest SVG_HELICOPTER_DRONES=drone_3 PYTHONPATH="$ISAAC_SIM_PYTHONPATH" \
+/isaac-sim/python.sh /isaac-sim/AirStack/simulation/isaac-sim/launch_scripts/svg_multi_drone_single_domain.py \
+  --ext-folder ~/.local/share/ov/data/documents/Kit/shared/exts
+# 2. its MAVROS interface only  [robot container]
+ROBOT_NAME=drone_3 FCU_URL="udp://:14543@172.31.0.200:14583" TGT_SYSTEM=4 \
+  ros2 launch svg_ground_control sim_drone_interface.launch.xml drone_name:=drone_3
+# 3. ONE commander for all three (mocap feeds the real avoiders' EKFs)
+ros2 launch svg_ground_control ground_control.launch.py \
+  config:=$(ros2 pkg prefix svg_ground_control)/share/svg_ground_control/config/patrol_helicopter_real.yaml \
+  use_mocap:=true scenario_seed:=-1 record_bag:=true bag_prefix:=patrol_real
+# 4. fly (place drone_1 near A1 = (-3.2, -1.4), drone_2 near A2 = (-3.2, 1.5))
+ros2 service call /swarm_commander/takeoff std_srvs/srv/Trigger
+ros2 service call /swarm_commander/start   std_srvs/srv/Trigger
+ros2 service call /swarm_commander/hold    std_srvs/srv/Trigger   # PANIC
+ros2 service call /swarm_commander/land    std_srvs/srv/Trigger
+# 5. the same plots:  python3 src/svg_ground_control/scripts/plot_patrol.py bags/patrol_real_<stamp>
+```
+
+The real avoiders fly the trajectory output (reference + velocity +
+acceleration feedforward), so they track the CBF's correction tighter than
+the sim drones do. The forest markers are decoration around the geofence
+footprint; nothing reads them.
+
 ---
 
 # Part D — Real hardware: first flight & reference
@@ -1762,6 +1925,17 @@ ros2 launch svg_ground_control ground_control.launch.py \
 | `bag_prefix` | `svg` | Folder name prefix |
 | `bag_include_hidden` | `false` | Also record hidden topics |
 
+**Trajectory plots from a bag (patrol runs):** `scripts/plot_patrol.py`
+reads the drone markers (world positions of all drones in one frame, 20 Hz),
+the commander status (names, the intruder, the seed, the routes, when the
+mission ran) and `/svg/cbf_active` from any bag recorded as above and draws
+the intruder and the avoiders top-down, their separation over time and the
+altitude; given several bags it adds the aggregate (all runs overlaid, the
+closest approach of every pass, the avoiders' sideways excursion along their
+lanes). Run it in the robot container (`rosbag2_py`, `matplotlib`); tracks
+are cached in `<bag>/patrol_tracks.npz` (`--refresh` to re-read). Commands in
+[A7](#a7-patrol-demo--helicopter-intruder-forest-rosbag--plots-patrol_helicopteryaml).
+
 **Manual, selected topics:** record INTO the mounted workspace
 (`~/AirStack/robot/ros_ws/...`); paths outside the bind mounts stay trapped in
 the container. Ctrl-C stops AND writes `metadata.yaml`.
@@ -1789,6 +1963,8 @@ cd ~/AirStack/robot/ros_ws/src/svg_ground_control
 python3 -m pytest test/test_cbf.py test/test_scenarios.py -q
 # node-level (needs rclpy; constructs the commander, no launch/interfaces):
 python3 -m pytest test/test_exempt.py -q          # cbf_exempt_drones / teleop decoupling
+python3 -m pytest test/test_scenery.py -q         # forest layout + helicopter mesh (pure numpy)
+ROS_DOMAIN_ID=77 python3 -m pytest test/test_patrol_commander.py -q   # patrol wiring, seed, yaw-frame output, helicopter markers
 
 # closed-loop functional (fake drones; launch the matching commander first):
 #   ground_control.launch.py config:=<share>/config/<cfg>.yaml   then:
@@ -1810,6 +1986,12 @@ come up before starting a test.
 
 | Symptom | Cause / fix |
 |---|---|
+| sim drones move **~2.5× faster than commanded**, takeoff done in 2 s, odometry at ~76 Hz | Isaac is running faster than real time (headless, no cameras) while the commander is on the wall clock. The launcher paces itself by default (`SVG_REALTIME=true`, A2); you have an old launcher or set it `false`. Check `ros2 topic hz /drone_1/odometry_conversion/odometry` ≈ 30 Hz |
+| patrol: the helicopter **spirals out of the arena**, fence messages for drone_3 | a yawing sim drone flown with a world-frame velocity: the MAVROS interface sends `MAV_FRAME_BODY_NED`, so PX4 flies the command in the drone's yaw frame. Needs `sim_velocity_command_frame: "body"` together with `velocity_heading_kp > 0` (the commander now refuses the combination without it) — bag `patrol_dev_20261120_041612` |
+| patrol: an avoider is **pushed along in front of the helicopter** for metres instead of dodging | it was aimed dead on (`patrol_intercept_behind_s: 0`): the intruder never yields and the min-norm CBF has no reason to step aside, so the avoider retreats ahead of it until the path bends. Aim at the flank (`1.0`) |
+| patrol: avoiders **dive under / climb over** the helicopter (0.35 m / 2.7 m) | the lanes and the patrol are at different heights: the CBF's push then has a vertical part that grows as the avoider slides round the keep-out sphere. Put everyone at one altitude (the config's 1.5 m) |
+| patrol: sim avoiders pass **inside** the 1.1 m keep-out (0.95–1.0 m) | velocity-only sim drones lag the command ~0.6 s; lower `cbf_alpha` (1.0 holds 1.1 m, 1.5 does not). Real drones on the trajectory output track tighter |
+| `plot_patrol.py`: `No module named rosbag2_py` / `matplotlib` | run it in the robot container (`cd ~/AirStack/robot/ros_ws && sws`), not on the host |
 | `[ERROR] Docker daemon is not running` but it is | user not in `docker` group: `sudo usermod -aG docker $USER`, then a real logout/login (lock screen doesn't count), or `newgrp docker` per shell |
 | LED strip **dark** on a drone | On the VOXL: `systemctl status svg-led`, `journalctl -u svg-led -n 30`. "cannot open /run/mpa/modal_io_bridge" = this voxl-px4 build has no FIFO (Starling 2 Max SDK) — the daemon then sends the same packet as a **MAVLink TUNNEL** through `voxl-mavlink-server` (`/run/mpa/mavlink_onboard/control`; needs that service active; journal: "opened MAVLink tunnel sink"). The tunnel payload type is a ModalAI enum; `voxl_setup_led.sh` reads it from the mavlink headers (211 on SDK 1.8) — wrong value = dark strip. Still dark: strip is RGB not RGBW (`LED_EXTRA_ARGS="--rgb"`), `--brightness 0`, or the strip is not on ESC **id 0** (fw ≥ 39 only lets id 0 drive it). Hardware check with PX4 stopped: `voxl-esc` wrapper procedure + `python3 voxl-esc-neopixel-test.py --mode all -n 11 --brightness 40 --id 0` in `/usr/share/modalai/voxl-esc-tools` |
 | LED strip **flickers orange** (green shows for an instant, then orange blink; steady only while voxl-px4 is stopped) | PX4's `voxl_esc` driver stamps its **status-LED bits** into every motor command (disarmed: red; armed: blue / position: green / **offboard: red**) and ESC fw 39.21 mirrors them onto an active NeoPixel strip, alternating with our frames at the 20 Hz passthrough rate. Fix = freeze the driver's LED bits: `px4-qshell voxl_esc -l 0 led` (**options before the verb**, `voxl_esc led -l 0` is silently ignored). `svg_led_daemon.py` does this itself at start and after every voxl-px4 restart (journal: "PX4 ESC LED bits muted"); `--no-px4-led-mute` disables it. Side effect: the ESCs' own tiny status LEDs no longer show the arm state. Verify: `systemctl restart voxl-px4` → strip flickers for ~10 s, then back to steady green |

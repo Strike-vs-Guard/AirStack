@@ -29,6 +29,10 @@ Scenarios:
   collision-negligent figure-eight (two touching circles) half a lap apart,
   meeting at the crossing every half period, while the third drone hovers
   or is hand-flown into them; the CBF alone keeps everyone apart.
+- ``patrol``: the last drone (the intruder, drawn as a helicopter) flies a
+  randomised closed patrol loop and never yields; every other drone shuttles
+  along its own route straight through the loop, leaving each end at the
+  moment that puts it on the intruder, and the CBF alone steers it around.
 
 Any drone listed in the commander's ``teleop_drones`` has its scenario row
 replaced by operator input, so e.g. the squeeze intruder can be hand-flown.
@@ -806,6 +810,382 @@ class FigureEightScenario(Scenario):
         return goals
 
 
+def _catmull_rom(p0, p1, p2, p3, u: float):
+    """Uniform Catmull-Rom segment p1 -> p2 at ``u`` in [0, 1]: position and
+    the first and second derivatives with respect to ``u``."""
+    a = 2.0 * p1
+    b = p2 - p0
+    c = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3
+    d = -p0 + 3.0 * p1 - 3.0 * p2 + p3
+    pos = 0.5 * (a + b * u + c * u * u + d * u * u * u)
+    du = 0.5 * (b + 2.0 * c * u + 3.0 * d * u * u)
+    ddu = 0.5 * (2.0 * c + 6.0 * d * u)
+    return pos, du, ddu
+
+
+class PatrolScenario(Scenario):
+    """Intruder on a randomised patrol loop, CBF avoiders crossing it.
+
+    The LAST drone is the intruder (drawn as a helicopter by the commander's
+    ``helicopter_drones``): it flies a smooth closed patrol loop through
+    ``waypoints`` (K >= 3 points, ENU), each one moved by a random offset of
+    up to ``jitter`` (m per axis) drawn from the scenario seed -- so the loop
+    "looks random", differs from run to run with the seed and, with
+    ``rejitter_each_lap``, from lap to lap within a run. The loop is one
+    Catmull-Rom spline through the (endless) sequence of jittered waypoints,
+    flown at ``intruder_speed`` and slowed in tight bends so the centripetal
+    acceleration stays below ``lateral_accel``. Like the figure-eight it is
+    TIME-parametrized: the carrot keeps moving, the drone is pulled onto it
+    with ``track_gain`` (pull capped at the cruise speed), and a tracked
+    (trajectory-output) drone gets the carrot's centripetal acceleration as
+    feedforward. With ``face_path`` its heading follows the direction of
+    travel. The intruder is CBF-EXEMPT by default: it never yields.
+
+    Every other drone is an AVOIDER shuttling between the two ends of its
+    own route (``avoider_routes``, (N-1, 2, 3): A then B; it takes off at A)
+    with the plain go-to-goal law, straight through the patrol loop. With
+    ``intercept`` an avoider waiting at an end leaves at the moment that puts
+    it ON the intruder: each tick it predicts the intruder along the loop and
+    itself along its route and goes when the two would pass within
+    ``intercept_miss_m`` -- of the intruder itself, or with
+    ``intercept_behind_s`` of the point it passed that many seconds earlier.
+    Aimed dead on, the avoider arrives in FRONT of an obstacle that never
+    yields and is pushed along ahead of it for metres (the min-norm filter has
+    no reason to step aside); aimed ~1 s behind, it meets the intruder's
+    flank, is turned behind it and is through in a short dodge. It waits at
+    least ``dwell_s`` and at most
+    ``max_wait_s`` (then it goes anyway), so every leg is a conflict the CBF
+    alone resolves -- the avoider is pushed around the intruder and carries
+    on to the far end. ``intercept=False`` is a plain shuttle with a dwell.
+
+    Operator hooks: ``paused`` freezes the carrot and keeps avoiders at
+    their ends; ``reseed(seed)`` draws a new loop from the next lap on.
+    """
+
+    _SAMPLES_PER_SEGMENT = 12
+    _PREDICT_DT = 0.1
+
+    def __init__(self, *args, waypoints: np.ndarray, avoider_routes: np.ndarray,
+                 jitter=(0.6, 0.6, 0.15), intruder_speed: Optional[float] = None,
+                 rejitter_each_lap: bool = True, lateral_accel: float = 1.5,
+                 track_gain: float = 1.0, face_path: bool = True,
+                 dwell_s: float = 1.5, max_wait_s: float = 12.0,
+                 arrival_m: float = 0.3, intercept: bool = True,
+                 intercept_miss_m: float = 0.35, intercept_behind_s: float = 0.0,
+                 response_lag_s: float = 0.4,
+                 intruder_cbf_exempt: bool = True, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        if self.num_drones < 2:
+            raise ValueError(
+                f'patrol scenario needs at least 2 drones, got {self.num_drones}')
+        self._n_avoid = self.num_drones - 1
+        self._base = np.asarray(waypoints, dtype=float).reshape(-1, 3)
+        if self._base.shape[0] < 3:
+            raise ValueError(
+                f'patrol needs at least 3 waypoints, got {self._base.shape[0]}')
+        routes = np.asarray(avoider_routes, dtype=float)
+        if routes.size != self._n_avoid * 6:
+            raise ValueError(
+                f'patrol avoider_routes needs {self._n_avoid * 6} values '
+                f'(ax,ay,az, bx,by,bz per avoider), got {routes.size}')
+        self._routes = routes.reshape(self._n_avoid, 2, 3).copy()
+        low, high = self.bounds.low, self.bounds.high
+        for label, pts in (('waypoint', self._base),
+                           ('avoider route end', self._routes.reshape(-1, 3))):
+            outside = np.flatnonzero(
+                np.any((pts < low - 1e-9) | (pts > high + 1e-9), axis=1))
+            if len(outside):
+                raise ValueError(
+                    f'patrol {label} {outside.tolist()} outside the arena '
+                    f'{low.tolist()}..{high.tolist()}')
+        self._jitter = np.broadcast_to(
+            np.abs(np.asarray(jitter, dtype=float).reshape(-1)), (3,)).copy()
+        self._intruder_speed = (None if intruder_speed is None
+                                or float(intruder_speed) <= 0.0
+                                else float(intruder_speed))
+        self._rejitter = bool(rejitter_each_lap)
+        self._lateral_accel = max(1e-3, float(lateral_accel))
+        self._track_gain = max(0.0, float(track_gain))
+        self._face_path = bool(face_path)
+        self._dwell_s = max(0.0, float(dwell_s))
+        self._max_wait_s = max(self._dwell_s, float(max_wait_s))
+        self._arrival_m = max(0.0, float(arrival_m))
+        self._intercept = bool(intercept)
+        self._miss_m = max(0.0, float(intercept_miss_m))
+        self._behind_s = float(intercept_behind_s)
+        self._response_lag = max(0.0, float(response_lag_s))
+        self._intruder_cbf_exempt = bool(intruder_cbf_exempt)
+        self.paused = False
+        self.on_departure = None     # callback(avoider index, goal, reason)
+
+        # Control points of the endless spline: ctrl(k) = base[k mod K] + a
+        # jitter that is a pure function of (seed, k) -- of (seed, k mod K)
+        # on the first lap and without rejitter_each_lap -- clamped into the
+        # arena. A seed therefore always gives the same loop, however far
+        # ahead the intercept prediction happens to look.
+        self._ctrl = {}
+        self._entropy = int(self.rng.integers(0, 2 ** 31 - 1))
+        self._seg = 0            # carrot is between ctrl(seg) and ctrl(seg + 1)
+        self._u = 0.0
+        self._path_cache = (None, None)
+        layout = self.initial_positions()
+        for a in range(self.num_drones):
+            for b in range(a + 1, self.num_drones):
+                dist = float(np.linalg.norm(layout[a] - layout[b]))
+                if dist < 2.0 * self.safety_radius:
+                    raise ValueError(
+                        f'patrol takeoff points of drone indices {a} and {b} are '
+                        f'{dist:.2f} m apart, inside the 2r keep-out '
+                        f'({2 * self.safety_radius:.2f} m)')
+        self._reset_avoiders()
+        self._intruder_goal = self._point(0)
+        self._encounters = 0
+
+    # ---- the patrol loop
+    def _point(self, k: int) -> np.ndarray:
+        """Control point ``k`` of the endless loop (k >= -1)."""
+        if k not in self._ctrl:
+            count = self._base.shape[0]
+            # First lap (and the point before the start): one fixed draw per
+            # waypoint, so the takeoff point is ctrl(0) for good.
+            key = [self._entropy, 1, k] if self._rejitter and k >= count \
+                else [self._entropy, 0, k % count]
+            offset = np.random.default_rng(key).uniform(-1.0, 1.0, size=3)
+            p = self._base[k % count] + offset * self._jitter
+            self._ctrl[k] = np.clip(p, self.bounds.low, self.bounds.high)
+            for old in [key for key in self._ctrl if key < k - 4 * count - 8]:
+                del self._ctrl[old]
+        return self._ctrl[k]
+
+    def _eval(self, seg: int, u: float):
+        return _catmull_rom(self._point(seg - 1), self._point(seg),
+                            self._point(seg + 1), self._point(seg + 2), u)
+
+    @property
+    def cruise_speed(self) -> float:
+        """The intruder's speed along the loop (m/s)."""
+        return (self._intruder_speed if self._intruder_speed is not None
+                else self.nominal_speed)
+
+    def _carrot(self, seg: int, u: float):
+        """Position, velocity and centripetal acceleration of the carrot."""
+        pos, du, ddu = self._eval(seg, u)
+        norm = float(np.linalg.norm(du))
+        if norm < 1e-9:
+            return pos, np.zeros(3), np.zeros(3), 0.0
+        tangent = du / norm
+        normal = (ddu - np.dot(ddu, tangent) * tangent) / (norm * norm)
+        curvature = float(np.linalg.norm(normal))
+        speed = self.cruise_speed
+        if curvature > 1e-9:
+            speed = min(speed, float(np.sqrt(self._lateral_accel / curvature)))
+        return pos, speed * tangent, speed * speed * normal, speed
+
+    def _advance(self, seg: int, u: float, dt: float):
+        """Move the carrot ``dt`` seconds along the loop (midpoint rule)."""
+        for _ in range(2):
+            h = 0.5 * dt
+            _, du, _ = self._eval(seg, u)
+            speed = self._carrot(seg, u)[3]
+            norm = max(float(np.linalg.norm(du)), 1e-6)
+            u += speed * h / norm
+            while u >= 1.0:
+                u -= 1.0
+                seg += 1
+        return seg, u
+
+    @property
+    def lap(self) -> int:
+        return self._seg // self._base.shape[0]
+
+    @property
+    def carrot(self) -> np.ndarray:
+        """Where the intruder is supposed to be right now."""
+        return self._carrot(self._seg, self._u)[0]
+
+    def loop_points(self, laps: float = 1.0) -> np.ndarray:
+        """The loop from one waypoint behind the carrot to ``laps`` ahead."""
+        count = self._base.shape[0]
+        first, last = self._seg - 1, self._seg + int(round(laps * count))
+        u = np.linspace(0.0, 1.0, self._SAMPLES_PER_SEGMENT, endpoint=False)
+        pts = [self._eval(s, v)[0] for s in range(max(first, 0), last) for v in u]
+        pts.append(self._eval(last, 0.0)[0])
+        return np.array(pts)
+
+    def reseed(self, seed: int) -> None:
+        """New random loop from the points not yet drawn (the next lap on)."""
+        self.rng = np.random.default_rng(int(seed))
+        self._entropy = int(self.rng.integers(0, 2 ** 31 - 1))
+        for key in [k for k in self._ctrl if k > self._seg + 2]:
+            del self._ctrl[key]
+        self._path_cache = (None, None)
+
+    # ---- avoiders
+    def _reset_avoiders(self) -> None:
+        self._end = np.zeros(self._n_avoid, dtype=int)    # route end it is at / going to
+        self._waiting = np.ones(self._n_avoid, dtype=bool)
+        # Ready to go at once: the first leg leaves on the first intercept.
+        self._wait_t = np.full(self._n_avoid, self._dwell_s)
+
+    @property
+    def avoider_routes(self) -> np.ndarray:
+        return self._routes.copy()
+
+    @property
+    def waiting(self) -> np.ndarray:
+        """(N-1,) True while an avoider is parked at a route end."""
+        return self._waiting.copy()
+
+    @property
+    def encounters(self) -> int:
+        """Departures timed onto the intruder so far."""
+        return self._encounters
+
+    def _predicted_miss(self, start: np.ndarray, goal: np.ndarray,
+                        intruder: np.ndarray) -> float:
+        """Closest the avoider would pass to the intruder if it left now.
+
+        The avoider is modelled at cruise speed after ``response_lag_s`` plus
+        its ramp ``v / 2a``; the intruder as the carrot delayed by however
+        far the drone currently trails it.
+        """
+        speed = max(self.nominal_speed, 1e-3)
+        leg = goal - start
+        length = float(np.linalg.norm(leg))
+        if length < 1e-6:
+            return np.inf
+        delay = self._response_lag + speed / (2.0 * max(self.tracker.accel, 1e-3))
+        horizon = delay + length / speed
+        dt = self._PREDICT_DT
+        steps = int(np.ceil(horizon / dt)) + 1
+        trail = float(np.linalg.norm(self.carrot - intruder))
+        # Aim at where the intruder WAS intercept_behind_s ago: the avoider
+        # then reaches the crossing that much after it (negative: before).
+        shift = int(round((trail / max(self.cruise_speed, 1e-3) + self._behind_s) / dt))
+        seg, u = self._seg, self._u
+        carrots = [self._carrot(seg, u)[0]]
+        for _ in range(steps):
+            seg, u = self._advance(seg, u, dt)
+            carrots.append(self._carrot(seg, u)[0])
+        best = np.inf
+        for k in range(steps + 1):
+            travelled = min(length, speed * max(0.0, k * dt - delay))
+            if travelled >= length:
+                break
+            mine = start + leg * (travelled / length)
+            theirs = carrots[min(max(0, k - shift), steps)] if k >= shift else intruder
+            best = min(best, float(np.linalg.norm(mine - theirs)))
+        return best
+
+    # ---- Scenario interface
+    @property
+    def cbf_exempt_indices(self) -> list:
+        return [self.num_drones - 1] if self._intruder_cbf_exempt else []
+
+    def initial_positions(self) -> np.ndarray:
+        return np.vstack([self._routes[:, 0, :], self._point(0)])
+
+    def reset_tracking(self) -> None:
+        """Mission start: the carrot restarts at the takeoff point, the
+        avoiders are parked at their A ends, ready for the first intercept."""
+        super().reset_tracking()
+        self._seg, self._u = 0, 0.0
+        self._reset_avoiders()
+        self._encounters = 0
+        self.paused = False
+
+    def nominal_velocity(self, positions, references=None, applied=None,
+                         dt: float = DEFAULT_DT) -> np.ndarray:
+        positions = np.asarray(positions, dtype=float).reshape(self.num_drones, 3)
+        intruder = self.num_drones - 1
+        refs = None
+        if references is not None:
+            refs = np.asarray(references, dtype=float).reshape(self.num_drones, 3)
+
+        if not self.paused:
+            self._seg, self._u = self._advance(self._seg, self._u, float(dt))
+        carrot, carrot_vel, carrot_acc, _ = self._carrot(self._seg, self._u)
+        if self.paused:
+            carrot_vel = np.zeros(3)
+            carrot_acc = np.zeros(3)
+
+        # Avoiders: arrive -> wait -> leave on an intercept (or the timeout).
+        goals = np.zeros((self.num_drones, 3))
+        for i in range(self._n_avoid):
+            goal = self._routes[i, self._end[i]]
+            if not self._waiting[i]:
+                if np.linalg.norm(positions[i] - goal) < self._arrival_m:
+                    self._waiting[i] = True
+                    self._wait_t[i] = 0.0
+            elif not self.paused:
+                self._wait_t[i] += float(dt)
+                other = self._routes[i, 1 - self._end[i]]
+                reason = None
+                if self._wait_t[i] >= self._dwell_s:
+                    if not self._intercept:
+                        reason = 'dwell'
+                    elif self._predicted_miss(positions[i], other,
+                                              positions[intruder]) < self._miss_m:
+                        reason = 'intercept'
+                        self._encounters += 1
+                    elif self._wait_t[i] >= self._max_wait_s:
+                        reason = 'timeout'
+                if reason is not None:
+                    self._end[i] = 1 - self._end[i]
+                    self._waiting[i] = False
+                    goal = self._routes[i, self._end[i]]
+                    if self.on_departure is not None:
+                        self.on_departure(i, goal.copy(), reason)
+            goals[i] = goal
+        goals[intruder] = carrot
+        self._intruder_goal = carrot
+
+        v = self.seek(positions, goals, self.nominal_speed, references, applied, dt)
+
+        # The intruder: carrot velocity plus a pull onto the carrot.
+        tracked = refs is not None and bool(np.isfinite(refs[intruder]).all())
+        at = refs[intruder] if tracked else positions[intruder]
+        pull = self._track_gain * (carrot - at)
+        pull_norm = float(np.linalg.norm(pull))
+        cap = self.cruise_speed
+        if pull_norm > cap > 0.0:
+            pull *= cap / pull_norm
+        v[intruder] = carrot_vel + pull
+        self._acceleration[intruder] = carrot_acc if tracked else 0.0
+        if self._face_path and float(np.linalg.norm(carrot_vel[:2])) > 1e-3:
+            self._headings[intruder] = float(np.arctan2(carrot_vel[1], carrot_vel[0]))
+        self._goals = goals
+        return v
+
+    @property
+    def goals(self) -> Optional[np.ndarray]:
+        goals = getattr(self, '_goals', None)
+        if goals is None:
+            return self.initial_positions()
+        return goals
+
+    @property
+    def paths(self) -> list:
+        """The patrol loop around the carrot, then one line per avoider route."""
+        key = (self._seg, len(self._ctrl))
+        if self._path_cache[0] != key:
+            self._path_cache = (key, self.loop_points())
+        return [self._path_cache[1]] + [route.copy() for route in self._routes]
+
+    @property
+    def info(self) -> dict:
+        """Run facts for the commander's status snapshot (and the plots)."""
+        return {
+            'intruder_index': self.num_drones - 1,
+            'lap': int(self.lap),
+            'encounters': int(self._encounters),
+            'waiting': [bool(w) for w in self._waiting],
+            'intruder_speed_mps': float(self.cruise_speed),
+            'avoider_routes': self._routes.round(3).tolist(),
+            'paused': bool(self.paused),
+        }
+
+
 class GoalScenario(Scenario):
     """Each drone seeks a per-drone goal that can be retargeted live.
 
@@ -870,6 +1250,7 @@ _SCENARIOS = {
     'squeeze': SqueezeScenario,
     'figure_eight': FigureEightScenario,
     'goal_sequence': GoalSequenceScenario,
+    'patrol': PatrolScenario,
 }
 
 
@@ -886,7 +1267,8 @@ def make_scenario(
 
     Args:
         name: one of ``hover``, ``random_walk``, ``random_goals``, ``head_on``,
-            ``antipodal``, ``squeeze``, ``figure_eight``, ``goal_sequence``.
+            ``antipodal``, ``squeeze``, ``figure_eight``, ``goal_sequence``,
+            ``patrol``.
         num_drones: number of drones (scenario rows match drone_names order).
         nominal_speed: nominal flight speed (m/s).
         bounds: arena box.
@@ -899,7 +1281,9 @@ def make_scenario(
             ``senses`` / ``track_gain`` / ``intruder_start`` for
             figure_eight, ``steps`` / ``step_names`` / ``dwell_s`` /
             ``arrival_m`` / ``loop`` / ``advance`` / ``period_s`` for
-            goal_sequence) and the go-to-goal law's
+            goal_sequence, ``waypoints`` / ``avoider_routes`` / ``jitter`` /
+            ``intruder_speed`` / ``intercept`` ... for patrol) and the
+            go-to-goal law's
             ``accel`` (m/s^2), ``settle_s`` and ``velocity_only_settle_s``
             (s) — see trajectory.py.
 

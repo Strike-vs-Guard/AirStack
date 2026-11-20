@@ -1,0 +1,167 @@
+# SVG ground control — PATROL demo on HARDWARE: a helicopter intruder on a
+# randomised patrol beat, two CBF avoiders crossing it.
+#
+# Same scenario and the same geometry as patrol_helicopter.yaml (the all-sim
+# demo, flown and plotted there); this file carries the gains the real
+# Starlings fly with (trajectory output, keep_in fence at 8 m/s2, as in
+# figure_eight_rc_intruder.yaml / goal_sequence.yaml).
+#
+# ⚠ NOT YET FLOWN ON HARDWARE. The scenario, the timing of the avoiders and
+# the CBF gains were validated in simulation only (PX4 SITL, velocity
+# output). On the real drones the trajectory output tracks tighter than the
+# sim does, so the dodge should be cleaner, but verify it the usual way:
+# props off / one drone at a time / low speed first (speeds below are already
+# conservative), thumb on the RC kill switch.
+#
+# Pick the mix with drone_modes (and the matching drone_position_offsets):
+#   "real,real,sim"   real avoiders + a SIMULATED helicopter (default here:
+#                     the intruder is the one drone that never yields, so it
+#                     is the safest one to keep virtual). Isaac must run for
+#                     drone_3 (NUM_ROBOTS=3 DRONE_MODES="real,real,sim"
+#                     SVG_HELICOPTER_DRONES=drone_3, GUI or headless) plus its
+#                     MAVROS interface; its offset is its Isaac spawn (x=+2).
+#   "real,real,real"  three Starlings; drone_3 flies the patrol. Set its
+#                     offset to 0,0,0 (mocap), drop velocity_heading_kp.
+#
+#   # real avoiders: Part B per drone, then
+#   ros2 launch svg_ground_control real_interfaces.launch.py drones:=drone_1,drone_2
+#   # sim helicopter (robot container): see experiment.md C8
+#   ros2 launch svg_ground_control ground_control.launch.py \
+#       config:=<share>/config/patrol_helicopter_real.yaml use_mocap:=true scenario_seed:=-1
+#
+# ⚠ SAFETY: fence_behavior keep_in holds every commanded drone inside the box
+# by a braking envelope; it is not a motor cutoff. The intruder is CBF-EXEMPT
+# (it never yields): with a REAL intruder, three aircraft rely on the two
+# avoiders' CBF alone. scripts/patrol_runs.py (the automatic batch flyer)
+# refuses anything that is not all-sim — fly this by hand.
+
+swarm_commander:
+  ros__parameters:
+    # patrol requires this ordering: [avoider, ..., avoider, intruder]
+    drone_names: ["drone_1", "drone_2", "drone_3"]
+    drone_modes: "real,real,sim"
+    teleop_drones: ""
+    external_drones: ""
+    cbf_exempt_drones: ""        # the scenario exempts its intruder itself
+
+    scenario: "patrol"
+    scenario_speed_mps: 1.2      # avoiders. Live: ros2 param set /swarm_commander scenario_speed_mps X
+    scenario_seed: -1            # a new patrol every launch; a number repeats it
+    # Real-drone go-to-goal law (as in the other hardware configs).
+    goal_accel_mps2: 10.0
+    goal_settle_s: 0.2
+    goal_lead_m: 2.0
+    goal_velocity_only_settle_s: 1.0
+    arena_low: [-3.6, -4.0, 0.9]
+    arena_high: [4.6, 4.0, 2.4]
+
+    # real slots mocap-anchored (0); the sim helicopter at its Isaac spawn.
+    drone_position_offsets: [0.0, 0.0, 0.0,
+                             0.0, 0.0, 0.0,
+                             2.0, 0.0, 0.0]
+
+    # ---- The intruder's patrol beat (ENU, m) — see patrol_helicopter.yaml --
+    patrol_waypoints: [ 1.5, -0.6, 1.5,
+                        1.5,  1.6, 1.5,
+                        1.0,  3.0, 1.5,
+                       -0.2,  3.0, 1.5,
+                       -0.6,  1.0, 1.5,
+                       -0.6, -1.2, 1.5,
+                       -0.2, -3.0, 1.5,
+                        1.0, -3.0, 1.5]
+    patrol_jitter_m: [0.45, 0.5, 0.05]
+    patrol_rejitter_each_lap: true
+    patrol_intruder_speed_mps: 1.0
+    patrol_lateral_accel_mps2: 1.5
+    patrol_track_gain: 1.0
+    patrol_face_path: true          # a real intruder yaws along its path too
+    patrol_intruder_cbf_exempt: true
+
+    # ---- The avoiders' lanes (takeoff at A: place the drones near them) -----
+    patrol_avoider_routes: [-3.2, -1.4, 1.5,    4.2, -1.0, 1.5,
+                            -3.2,  1.5, 1.5,    4.2,  1.1, 1.5]
+    patrol_intercept: true
+    patrol_intercept_miss_m: 0.35
+    patrol_intercept_behind_s: 1.0  # meet the flank, not the nose (see sim config)
+    patrol_dwell_s: 1.5
+    patrol_max_wait_s: 12.0
+    patrol_arrival_m: 0.35
+    patrol_response_lag_s: 0.2      # trajectory output: the drone is moving ~0.2 s after the command
+
+    hover_positions: [0.0, 0.0, 1.2, 0.0, 0.0, 1.2, 0.0, 0.0, 1.2]  # unused by patrol
+
+    state_topic_template: "/{name}/odometry_conversion/odometry"
+    teleop_topic_template: "/svg/{name}/teleop_command"
+
+    control_rate_hz: 20.0
+    state_timeout_s: 0.5
+    teleop_timeout_s: 0.5
+
+    hover_kp: 1.0
+    arrival_threshold_m: 0.15
+    land_speed_mps: 1.0
+    takeoff_speed_mps: 1.0
+    hold_lead_m: 0.2
+    land_complete_altitude_m: 0.15
+
+    # ---- CBF ------------------------------------------------------------------
+    cbf_safety_radius_m: 0.55
+    cbf_max_speed_mps: 10.0      # how fast an avoider may dodge (fed forward,
+                                 # capped at goal_accel_mps2; the fence is the backstop)
+    cbf_alpha: 1.5               # LOWER = yield earlier and gentler (sim uses
+                                 # 1.0 to cover its ~0.6 s velocity lag)
+    teleop_max_speed_mps: 3.0
+
+    # ---- Visualization ------------------------------------------------------
+    helicopter_drones: "drone_3"
+    # For the SIMULATED helicopter only (real drones get their heading in the
+    # trajectory setpoint): yaw it along its path, and rotate its velocity
+    # command into its yaw frame, which is what the sim interface flies.
+    velocity_heading_kp: 1.5
+    velocity_heading_max_rate_rps: 1.0
+    sim_velocity_command_frame: "body"
+
+    fence_enabled: true
+    fence_behavior: "keep_in"
+    fence_brake_accel_mps2: 8.0
+    fence_keep_in_gain: 2.0
+    fence_margin_m: 0.0
+    fence_min: [-4.5, -5.2, 0.0]
+    fence_max: [5.5, 5.0, 3.0]
+
+# Mocap -> PX4 external vision for the REAL drones (direct mode). A sim slot
+# has no /{name}/pose, so its entry idles.
+mocap_bridge:
+  ros__parameters:
+    drone_names: ["drone_1", "drone_2", "drone_3"]
+    mocap_topic_template: "/{name}/pose"
+    px4_vio_mode: "direct"
+    px4_vio_frame: "enu_to_ned"      # VERIFY with the B4b hand-check on EACH drone
+    vio_quality: 100
+    px4_vio_topic_template: "/{name}/fmu/in/vehicle_visual_odometry"
+    visual_odometry_topic_template: "/{name}/fmu/visual_odometry_in"
+    mocap_frame: "map"
+    velocity_filter_alpha: 0.4
+    mocap_qos_best_effort: false
+
+# Onboard LEDs: green, red while the CBF corrects that drone.
+led_controller:
+  ros__parameters:
+    drone_names: ["drone_1", "drone_2", "drone_3"]
+    default_color: "green"
+    cbf_color: "red"
+    cbf_hold_s: 0.5
+    brightness: 80
+    heartbeat_port: 47901
+
+# Forest backdrop markers (visual only, outside the geofence footprint).
+forest_scenery:
+  ros__parameters:
+    seed: 11
+    clear_low: [-4.5, -5.2]
+    clear_high: [5.5, 5.0]
+    margin_m: 1.2
+    extent_m: 22.0
+    tree_count: 150
+    draw_ground: true
+    republish_s: 5.0

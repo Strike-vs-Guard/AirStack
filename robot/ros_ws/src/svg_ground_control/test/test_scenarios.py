@@ -414,3 +414,203 @@ def test_goal_sequence_kinematic_rollout_cbf_deconflicts_the_crossings() -> None
         d = [np.linalg.norm(positions[a] - positions[b]) for a, b in ((0, 1), (0, 2), (1, 2))]
         unfiltered_min = min(unfiltered_min, min(d))
     assert unfiltered_min < 0.5
+
+
+# ------------------------------------------------------------------- patrol
+
+PATROL_ARENA = Bounds(low=np.array([-3.6, -4.0, 0.9]), high=np.array([4.6, 4.0, 2.4]))
+# The shipped demo (config/patrol_helicopter.yaml): a racetrack beat along y,
+# two avoider lanes straight across it, everyone at 1.5 m.
+PATROL_WAYPOINTS = np.array([[1.5, -0.6, 1.5], [1.5, 1.6, 1.5], [1.0, 3.0, 1.5],
+                             [-0.2, 3.0, 1.5], [-0.6, 1.0, 1.5], [-0.6, -1.2, 1.5],
+                             [-0.2, -3.0, 1.5], [1.0, -3.0, 1.5]])
+PATROL_ROUTES = np.array([[[-3.2, -1.4, 1.5], [4.2, -1.0, 1.5]],
+                          [[-3.2, 1.5, 1.5], [4.2, 1.1, 1.5]]])
+PATROL_JITTER = (0.45, 0.5, 0.05)
+# The kinematic rollouts move a drone with exactly the commanded velocity, so
+# the scenario's own picture of the avoider (a response lag, then an
+# acceleration ramp) is switched off for them: it then predicts what the
+# rollout does, and "meets the intruder" means it.
+PATROL_IDEAL = dict(response_lag_s=0.0, accel=1000.0)
+
+
+def make_patrol(seed=7, **overrides):
+    kwargs = dict(waypoints=PATROL_WAYPOINTS, avoider_routes=PATROL_ROUTES,
+                  jitter=PATROL_JITTER, intruder_speed=1.0)
+    kwargs.update(overrides)
+    return make_scenario('patrol', num_drones=3, nominal_speed=1.2,
+                         bounds=PATROL_ARENA, safety_radius=0.55, seed=seed, **kwargs)
+
+
+def test_patrol_layout_exemption_and_validation() -> None:
+    sc = make_patrol()
+    start = sc.initial_positions()
+    np.testing.assert_allclose(start[:2], PATROL_ROUTES[:, 0])       # avoiders at A
+    # the intruder takes off at its first (jittered) waypoint, inside the arena
+    assert np.all(np.abs(start[2] - PATROL_WAYPOINTS[0]) <= np.array(PATROL_JITTER) + 1e-9)
+    assert sc.cbf_exempt_indices == [2]
+    assert make_patrol(intruder_cbf_exempt=False).cbf_exempt_indices == []
+    assert len(sc.paths) == 3 and sc.info['intruder_index'] == 2
+    with pytest.raises(ValueError, match='at least 3 waypoints'):
+        make_patrol(waypoints=PATROL_WAYPOINTS[:2])
+    with pytest.raises(ValueError, match='outside the arena'):
+        make_patrol(waypoints=PATROL_WAYPOINTS + [9.0, 0.0, 0.0])
+    with pytest.raises(ValueError, match='avoider_routes'):
+        make_patrol(avoider_routes=PATROL_ROUTES[:1])
+    crowded = PATROL_ROUTES.copy(); crowded[1, 0] = [-3.2, -0.8, 1.5]  # 0.6 m from A1
+    with pytest.raises(ValueError, match='keep-out'):
+        make_patrol(avoider_routes=crowded)
+
+
+def test_patrol_loop_is_seeded_smooth_and_stays_in_the_arena() -> None:
+    same_a, same_b, other = make_patrol(seed=3), make_patrol(seed=3), make_patrol(seed=4)
+    np.testing.assert_allclose(same_a.loop_points(), same_b.loop_points())
+    assert np.abs(same_a.loop_points() - other.loop_points()).max() > 0.2
+    # a seed gives the same loop however far ahead something has looked
+    looked = make_patrol(seed=3); looked.loop_points(laps=3.0)
+    np.testing.assert_allclose(looked.loop_points(), same_a.loop_points())
+
+    sc = make_patrol(seed=3)
+    sc.reset_tracking()
+    p = sc.initial_positions().copy()
+    carrots, speeds = [], []
+    for _ in range(int(40 / 0.05)):
+        v = sc.nominal_velocity(p, dt=0.05)
+        p[2] = sc.carrot                      # an intruder sitting on its carrot
+        carrots.append(sc.carrot.copy()); speeds.append(np.linalg.norm(v[2]))
+    carrots = np.array(carrots)
+    assert sc.lap >= 2
+    assert np.all(carrots >= PATROL_ARENA.low - 1e-6) and np.all(carrots <= PATROL_ARENA.high + 1e-6)
+    steps = np.linalg.norm(np.diff(carrots, axis=0), axis=1)
+    assert steps.max() < 1.0 * 0.05 * 1.2                    # no jumps at lap changes
+    assert 0.5 < np.mean(steps) / 0.05 <= 1.0 + 1e-6         # cruise, slowed in bends
+    assert max(speeds) <= 1.07                               # + the pull of one tick of lag
+    # with rejitter the second lap is a different loop from the first
+    lap1 = carrots[: len(carrots) // 3]
+    assert np.min(np.linalg.norm(lap1[:, None] - carrots[None, -80:], axis=2), axis=0).max() > 0.1
+    # heading follows the direction of travel
+    sc.nominal_velocity(p, dt=0.05)
+    assert abs(sc.headings[2]) > 1e-3 and np.all(sc.headings[:2] == 0.0)
+
+
+def test_patrol_tracked_intruder_gets_the_centripetal_feedforward() -> None:
+    sc = make_patrol(seed=5)
+    sc.reset_tracking()
+    p = sc.initial_positions().copy()
+    refs = np.full((3, 3), np.nan); refs[2] = p[2]
+    peak = 0.0
+    for _ in range(200):
+        sc.nominal_velocity(p, references=refs, applied=np.zeros((3, 3)), dt=0.05)
+        refs[2] = p[2] = sc.carrot
+        acc = sc.nominal_acceleration
+        np.testing.assert_allclose(acc[:2], 0.0, atol=1e-9)   # parked avoiders
+        peak = max(peak, float(np.linalg.norm(acc[2])))
+    assert 0.05 < peak <= 1.5 + 1e-6                          # bounded by lateral_accel
+
+
+def test_patrol_avoiders_wait_for_an_intercept_then_time_out() -> None:
+    departures = []
+    sc = make_patrol(seed=7, dwell_s=1.0, max_wait_s=4.0)
+    sc.on_departure = lambda i, goal, reason: departures.append((i, reason))
+    sc.reset_tracking()
+    p = sc.initial_positions().copy()
+    p[2] = [20.0, 20.0, 1.6]          # an intruder that never comes near the routes
+    sc._base = sc._base + [0.0, 30.0, 0.0]; sc._ctrl.clear()   # ...and a loop far away
+    object.__setattr__(sc, 'bounds', Bounds(low=np.full(3, -99.0), high=np.full(3, 99.0)))
+    # at mission start the dwell already counts as served, so the first leg
+    # waits max_wait_s - dwell_s = 3 s for an intercept
+    for _ in range(int(2.9 / 0.05)):
+        sc.nominal_velocity(p, dt=0.05)
+    assert departures == [] and sc.waiting.all()               # nothing to meet: wait
+    for _ in range(4):
+        sc.nominal_velocity(p, dt=0.05)
+    assert sorted(departures) == [(0, 'timeout'), (1, 'timeout')]
+    np.testing.assert_allclose(sc.goals[:2], PATROL_ROUTES[:, 1])   # now flying to B
+
+    # plain shuttle: leaves after the dwell alone
+    departures.clear()
+    sc = make_patrol(seed=7, intercept=False, dwell_s=1.0)
+    sc.on_departure = lambda i, goal, reason: departures.append((i, reason))
+    sc.reset_tracking()
+    sc.nominal_velocity(sc.initial_positions(), dt=0.05)
+    assert sorted(departures) == [(0, 'dwell'), (1, 'dwell')]
+
+    # paused: the carrot holds and nobody leaves
+    sc = make_patrol(seed=7); sc.reset_tracking(); sc.paused = True
+    before = sc.carrot.copy()
+    v = sc.nominal_velocity(sc.initial_positions(), dt=0.05)
+    np.testing.assert_allclose(sc.carrot, before)
+    assert sc.waiting.all() and np.linalg.norm(v[2]) < 1e-6
+
+
+def test_patrol_kinematic_rollout_avoiders_meet_the_intruder_and_carry_on() -> None:
+    safety_radius, dt = 0.55, 0.05
+    for seed in (1, 2):
+        sc = make_patrol(seed=seed, **PATROL_IDEAL)
+        arrivals = []
+        sc.on_departure = lambda i, goal, reason, log=arrivals: log.append((i, reason))
+        sc.reset_tracking()
+        positions = sc.initial_positions().copy()
+        fixed = np.array([False, False, True])
+        min_pair, corrected_ticks = np.inf, 0
+        for _ in range(int(90 / dt)):
+            nominal = sc.nominal_velocity(positions, dt=dt)
+            result = filter_velocities(nominal, positions, safety_radius, 2.5,
+                                       alpha=1.5, fixed=fixed)
+            np.testing.assert_allclose(result.velocities[2], nominal[2], atol=1e-9)
+            corrected_ticks += int(result.corrected[:2].any())
+            positions = positions + result.velocities * dt
+            d = [np.linalg.norm(positions[a] - positions[b])
+                 for a, b in ((0, 1), (0, 2), (1, 2))]
+            min_pair = min(min_pair, min(d))
+        assert min_pair >= 2.0 * safety_radius - 0.05          # the barrier held
+        assert sc.encounters >= 4                              # timed onto the intruder
+        assert corrected_ticks > 100                           # and the CBF had to act
+        # they carried on: each avoider left an end several times (= reached the other)
+        assert min(sum(1 for i, _ in arrivals if i == k) for k in (0, 1)) >= 3
+
+    # the conflicts are real: the same run unfiltered passes well inside 2r
+    sc = make_patrol(seed=1, **PATROL_IDEAL); sc.reset_tracking()
+    positions = sc.initial_positions().copy()
+    unfiltered = np.inf
+    for _ in range(int(90 / dt)):
+        positions = positions + sc.nominal_velocity(positions, dt=dt) * dt
+        unfiltered = min(unfiltered, np.linalg.norm(positions[0] - positions[2]),
+                         np.linalg.norm(positions[1] - positions[2]))
+    assert unfiltered < 0.5
+
+
+def _patrol_lateral_sweep(behind_s: float, seed: int = 1):
+    """Worst sideways excursion off the routes, CBF-on seconds and closest
+    pass in a 90 s kinematic rollout with the avoiders aimed ``behind_s``
+    behind the intruder."""
+    safety_radius, dt = 0.55, 0.05
+    sc = make_patrol(seed=seed, intercept_behind_s=behind_s, **PATROL_IDEAL)
+    sc.reset_tracking()
+    positions = sc.initial_positions().copy()
+    fixed = np.array([False, False, True])
+    sweep, corrected, closest = 0.0, 0, np.inf
+    for _ in range(int(90 / dt)):
+        nominal = sc.nominal_velocity(positions, dt=dt)
+        result = filter_velocities(nominal, positions, safety_radius, 2.5,
+                                   alpha=1.0, fixed=fixed)
+        corrected += int(result.corrected[:2].any())
+        positions = positions + result.velocities * dt
+        for k in (0, 1):
+            a, b = PATROL_ROUTES[k]
+            axis = (b - a)[:2] / np.linalg.norm((b - a)[:2])
+            rel = positions[k, :2] - a[:2]
+            sweep = max(sweep, abs(rel[0] * -axis[1] + rel[1] * axis[0]))
+            closest = min(closest, np.linalg.norm(positions[k] - positions[2]))
+    return sweep, corrected * dt, closest, sc.encounters
+
+
+def test_patrol_aiming_behind_the_intruder_turns_the_sweep_into_a_short_dodge() -> None:
+    # Dead on, an avoider arrives in front of the intruder and is pushed
+    # along ahead of it; aimed 1 s behind, it is turned behind it instead.
+    head_on = _patrol_lateral_sweep(0.0)
+    behind = _patrol_lateral_sweep(1.0)
+    assert head_on[0] > 2.0                       # swept metres off its lane
+    assert behind[0] < 0.6 * head_on[0]           # a dodge, not a ride
+    assert behind[1] > 5.0 and behind[3] >= 4     # the CBF still had to act, often
+    assert min(head_on[2], behind[2]) >= 2 * 0.55 - 0.05   # and the barrier held

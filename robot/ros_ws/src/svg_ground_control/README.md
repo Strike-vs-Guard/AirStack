@@ -68,6 +68,20 @@ Ported from drone_soccer plus goal-tracking and a squeeze profile:
   The eight is drawn as a `path` marker. Order: `[starts on lobe A, starts
   on lobe B, intruder]`; experiment.md C7.
 
+- `patrol` — **helicopter intruder vs CBF avoiders, the sim demo**
+  ([config/patrol_helicopter.yaml](config/patrol_helicopter.yaml), hardware
+  gains in [patrol_helicopter_real.yaml](config/patrol_helicopter_real.yaml)):
+  the last drone flies a patrol beat whose waypoints are moved at random
+  every lap and every run (`scenario_seed: -1`), never yielding; the others
+  shuttle along lanes across it, leaving each end at the moment that puts
+  them on the intruder's flank, and the CBF alone turns them behind it. The
+  intruder is drawn as a helicopter (`helicopter_drones`), a forest backdrop
+  comes from the `forest_scenery` node (`/svg/viz/scenery`) and from the
+  Isaac launcher (`SVG_SCENERY=forest`, `SVG_HELICOPTER_DRONES=drone_3`).
+  `scripts/plot_patrol.py` draws a recorded run and the aggregate of many,
+  `scripts/patrol_runs.py` flies N sim runs unattended. Order: `[avoider, …,
+  avoider, intruder]`; experiment.md A7 (sim) / C8 (hardware).
+
 `teleop_drones` (comma-separated string) lists operator-driven drones — empty
 = fully autonomous. Teleop is a control-source role, not a safety exemption:
 a teleop drone's commanded velocity is still passed through the CBF filter
@@ -179,6 +193,24 @@ velocity, no altitude hold) remains as an ad-hoc utility.
 Full how-to for all of the above: **[experiment.md](experiment.md)**.
 
 ## Since the 2026-09-27 release
+
+- **`patrol` scenario and the helicopter demo** (2026-11-19):
+  `PatrolScenario` (seeded Catmull-Rom patrol loop re-jittered per lap,
+  avoiders timed onto the intruder's flank, `patrol_*` parameters,
+  `/svg/patrol_command`), `scenario_seed: -1` / launch arg `scenario_seed`
+  for a new seed per launch (logged, in the status snapshot with
+  `scenario_info`), helicopter marker mesh + spinning rotor
+  (`helicopter_drones`, `helicopter_mesh.py`, `meshes/`), forest backdrop
+  (`forest.py`, `forest_scenery` node, launch arg `scenery`), yaw control for
+  sim drones (`velocity_heading_kp`) with the yaw-frame velocity output the
+  sim interface actually flies (`sim_velocity_command_frame: body`), configs
+  `patrol_helicopter.yaml` / `patrol_helicopter_real.yaml`,
+  `scripts/plot_patrol.py`, `scripts/patrol_runs.py`,
+  `scripts/make_helicopter_mesh.py`, 14 new tests. Isaac launcher
+  (`svg_multi_drone_single_domain.py`): `SVG_SCENERY=forest`,
+  `SVG_HELICOPTER_DRONES`, `SVG_CAMERA`, `SVG_SCREENSHOT_DIR`, and
+  **`SVG_REALTIME` (default on)** — headless it ran 2.5× faster than the
+  wall clock the commander lives on. experiment.md A7 / C8.
 
 - **`goal_sequence` scenario** (2026-09-28): scripted goal sets played
   automatically with crossing legs for the CBF to resolve — `GoalSequenceScenario`,

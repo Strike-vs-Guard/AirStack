@@ -117,6 +117,9 @@
         "/svg/viz/markers": {
           "visible": true
         },
+        "/svg/viz/scenery": {
+          "visible": true
+        },
         "/clicked_point": {
           "visible": false
         }

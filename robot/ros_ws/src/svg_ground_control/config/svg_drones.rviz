@@ -39,6 +39,18 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /svg/viz/markers
       Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Scenery (forest backdrop)
+      Namespaces:
+        {}
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /svg/viz/scenery
+      Value: true
     - Class: rviz_default_plugins/Image
       Enabled: true
       Max Value: 1
