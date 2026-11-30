@@ -321,12 +321,20 @@ class PegasusApp:
             self.timeline.stop()
 
         app = omni.kit.app.get_app()
+        _tp = os.environ.get("PUBLISH_TRUE_POSE", "")
+        true_pose = TruePoseLogger("/isaac-sim/AirStack/robot/ros_ws/scratch/true_pose.csv" if _tp.lower() == "true" else _tp) if _tp else None
+        _ts = os.environ.get("ISAAC_SIM_THRUST_SCALE", "").strip()
+        thrust = ThrustScaler(float(_ts)) if _ts else None
         while simulation_app.is_running():
             # File → Save re-opens the stage, which invalidates the World.
             # Fall back to app.update() until the extension re-creates it.
             world = World.instance()
             if world is not None and hasattr(world, '_scene'):
                 world.step(render=True)
+                if true_pose is not None:
+                    true_pose.publish()
+                if thrust is not None:
+                    thrust.apply()
                 if world is not self.world:
                     self.world = world
                     self.pg._world = world
@@ -336,6 +344,71 @@ class PegasusApp:
         carb.log_warn("Closing simulation.")
         self.timeline.stop()
         simulation_app.close()
+
+
+class ThrustScaler:
+    """Optional: multiply every rotor's thrust constant (T = k omega^2) by
+    ISAAC_SIM_THRUST_SCALE once the vehicle exists; unset -> unchanged.
+
+    Pegasus maps the PX4 motor command u to omega = 1000 u + 100 (max 1100 rad/s),
+    so thrust-to-weight = (1100 / omega_hover)^2 and scaling k by s multiplies it by s.
+    The vehicle is built by the graph on the first Play tick, hence the polling.
+    """
+
+    def __init__(self, scale):
+        self.scale = scale
+        self.done = False
+        self.timeline = omni.timeline.get_timeline_interface()
+
+    def apply(self):
+        if self.done or not self.timeline.is_playing():
+            return
+        from pegasus.simulator.logic.vehicle_manager import VehicleManager
+        vehicles = VehicleManager.get_vehicle_manager().vehicles
+        if not vehicles:
+            return
+        for name, v in vehicles.items():
+            curve = v._thrusters
+            curve._rotor_constant = [k * self.scale for k in curve._rotor_constant]
+            carb.log_warn("ThrustScaler %s: rotor_constant x%.4f -> %s" % (name, self.scale, curve._rotor_constant))
+        self.done = True
+
+
+class TruePoseLogger:
+    """Optional: log the simulator's true base_link world pose to a CSV file.
+
+    Enabled with PUBLISH_TRUE_POSE=<path> (any non-empty value other than "true" is
+    the path; "true" uses the default). Columns: t (timeline s), x, y, z, qx, qy, qz, qw,
+    wall (s), ros_t (the simulation time the ROS /clock and message stamps carry).
+    PX4's groundtruth uORB topic is not populated on this path, and an in-process
+    rclpy publisher conflicts with the bridge's rclpy, so a file is the simplest
+    true-state source for tracking studies.
+    """
+
+    def __init__(self, path, prim_path="/World/base_link"):
+        self.f = open(path, "w", buffering=1)
+        self.f.write("t,x,y,z,qx,qy,qz,qw,wall,ros_t\n")
+        self.prim_path = prim_path
+        self.timeline = omni.timeline.get_timeline_interface()
+        self.announced = False
+        from isaacsim.core.nodes.bindings import _isaacsim_core_nodes
+        self.core_nodes = _isaacsim_core_nodes.acquire_interface()  # get_sim_time(): the ROS clock source
+
+    def publish(self):
+        # Read Pegasus' physics state (rigid body from the dc interface): this is the
+        # truth PX4 is fed. The USD prim at /World/base_link is not updated by physics.
+        from pegasus.simulator.logic.vehicle_manager import VehicleManager
+        vehicles = VehicleManager.get_vehicle_manager().vehicles
+        if not vehicles or not self.timeline.is_playing():
+            return
+        if not self.announced:
+            carb.log_warn("TruePoseLogger vehicles: %s" % list(vehicles.keys()))
+            self.announced = True
+        v = vehicles.get(self.prim_path) or next(iter(vehicles.values()))
+        p, q = v.state.position, v.state.attitude  # q = [qx, qy, qz, qw]
+        self.f.write("%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.3f,%.6f\n" % (
+            self.timeline.get_current_time(), p[0], p[1], p[2], q[0], q[1], q[2], q[3], time.time(),
+            self.core_nodes.get_sim_time()))
 
 
 def main():
