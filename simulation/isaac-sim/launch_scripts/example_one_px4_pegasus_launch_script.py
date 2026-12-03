@@ -4,13 +4,14 @@ Example single-drone PX4 launcher with scene preparation.
 
 Demonstrates:
  - Loading a Pegasus world with an environment (ISAAC_SIM_SCENE, ISAAC_SIM_STAGE_SCALE)
- - Spawning at ISAAC_SIM_SPAWN_XY
+ - Spawning at ISAAC_SIM_SPAWN_XY, heading ISAAC_SIM_SPAWN_YAW
  - Scaling the environment prim and adding collision geometry
  - Adding a dome light
 - Spawning a PX4 multirotor with ZED camera and RTX lidar
  - Optionally saving the prepared scene as a self-contained USD
 """
 
+import math
 import os
 import sys
 import time
@@ -128,6 +129,19 @@ def resolve_spawn_xy_from_env(default=(0.0, 0.0)):
         return default
 
 
+def resolve_spawn_yaw_from_env(default=0.0):
+    """ISAAC_SIM_SPAWN_YAW (degrees about z, counter-clockwise from +x).
+    Unset -> ``default``."""
+    raw = os.environ.get("ISAAC_SIM_SPAWN_YAW", "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        carb.log_warn(f"ISAAC_SIM_SPAWN_YAW='{raw}' is not a number — using {default}.")
+        return default
+
+
 # --------------------- CONFIGURATION ---------------------
 # Environment to load and the scale applied to /World/stage (0.01 converts
 # cm→m for Nucleus assets; 1.0 if already in meters), from ISAAC_SIM_SCENE /
@@ -136,6 +150,11 @@ ENV_URL, STAGE_SCALE = resolve_scene_from_env()
 
 # Drone spawn point on the floor (meters), from ISAAC_SIM_SPAWN_XY; unset -> origin.
 SPAWN_X, SPAWN_Y = resolve_spawn_xy_from_env()
+
+# Drone heading at spawn (degrees), from ISAAC_SIM_SPAWN_YAW; unset -> 0 (facing +x).
+# init_orient is (x, y, z, w): a rotation of SPAWN_YAW about z.
+SPAWN_YAW = resolve_spawn_yaw_from_env()
+SPAWN_ORIENT = [0.0, 0.0, math.sin(math.radians(SPAWN_YAW) / 2), math.cos(math.radians(SPAWN_YAW) / 2)]
 
 # Light inside a closed scene, from ISAAC_SIM_ROOM_LIGHT ("x,y,z" in meters);
 # unset -> none. Walls + ceiling block the dome light completely, so cameras
@@ -211,7 +230,7 @@ class PegasusApp:
         self.timeline.stop()
 
         # Load environment
-        print(f"[example_one] Scene: {ENV_URL} (stage_scale={STAGE_SCALE}) spawn=({SPAWN_X}, {SPAWN_Y})")
+        print(f"[example_one] Scene: {ENV_URL} (stage_scale={STAGE_SCALE}) spawn=({SPAWN_X}, {SPAWN_Y}) yaw={SPAWN_YAW} deg")
         self.pg.load_environment(ENV_URL)
 
         stage = omni.usd.get_context().get_stage()
@@ -286,7 +305,7 @@ class PegasusApp:
             domain_id=1,    # ROS 2 domain ID — match vehicle_id by convention
             usd_file=DRONE_USD,
             init_pos=[SPAWN_X, SPAWN_Y, 0.07],
-            init_orient=[0.0, 0.0, 0.0, 1.0],
+            init_orient=SPAWN_ORIENT,
         )
 
         # Add a ZED stereo camera subgraph to the drone
@@ -379,7 +398,8 @@ class TruePoseLogger:
 
     Enabled with PUBLISH_TRUE_POSE=<path> (any non-empty value other than "true" is
     the path; "true" uses the default). Columns: t (timeline s), x, y, z, qx, qy, qz, qw,
-    wall (s), ros_t (the simulation time the ROS /clock and message stamps carry).
+    wall (s), ros_t (the simulation time the ROS /clock and message stamps carry), vx, vy, vz
+    (world-frame linear velocity, m/s), wx, wy, wz (body-frame FLU angular velocity, rad/s).
     PX4's groundtruth uORB topic is not populated on this path, and an in-process
     rclpy publisher conflicts with the bridge's rclpy, so a file is the simplest
     true-state source for tracking studies.
@@ -387,7 +407,7 @@ class TruePoseLogger:
 
     def __init__(self, path, prim_path="/World/base_link"):
         self.f = open(path, "w", buffering=1)
-        self.f.write("t,x,y,z,qx,qy,qz,qw,wall,ros_t\n")
+        self.f.write("t,x,y,z,qx,qy,qz,qw,wall,ros_t,vx,vy,vz,wx,wy,wz\n")
         self.prim_path = prim_path
         self.timeline = omni.timeline.get_timeline_interface()
         self.announced = False
@@ -406,9 +426,10 @@ class TruePoseLogger:
             self.announced = True
         v = vehicles.get(self.prim_path) or next(iter(vehicles.values()))
         p, q = v.state.position, v.state.attitude  # q = [qx, qy, qz, qw]
-        self.f.write("%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.3f,%.6f\n" % (
+        lv, av = v.state.linear_velocity, v.state.angular_velocity  # world ENU; body FLU
+        self.f.write("%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.3f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n" % (
             self.timeline.get_current_time(), p[0], p[1], p[2], q[0], q[1], q[2], q[3], time.time(),
-            self.core_nodes.get_sim_time()))
+            self.core_nodes.get_sim_time(), lv[0], lv[1], lv[2], av[0], av[1], av[2]))
 
 
 def main():

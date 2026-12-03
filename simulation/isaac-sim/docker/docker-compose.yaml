@@ -44,13 +44,15 @@ services:
       - ISAAC_SIM_HEADLESS=${ISAAC_SIM_HEADLESS:-false}
       # Scene (a Pegasus SIMULATION_ENVIRONMENTS key or a USD URL/path), its
       # /World/stage scale, and the drone's spawn "x,y" in meters; read by
-      # the launch script. Empty = script default.
+      # the launch script, and its heading in degrees. Empty = script default.
       - ISAAC_SIM_SCENE=${ISAAC_SIM_SCENE:-}
       - ISAAC_SIM_STAGE_SCALE=${ISAAC_SIM_STAGE_SCALE:-}
       - ISAAC_SIM_SPAWN_XY=${ISAAC_SIM_SPAWN_XY:-}
+      - ISAAC_SIM_SPAWN_YAW=${ISAAC_SIM_SPAWN_YAW:-}
       # "x,y,z" (m): sphere light inside a closed room (black cameras otherwise).
       - ISAAC_SIM_ROOM_LIGHT=${ISAAC_SIM_ROOM_LIGHT:-}
       - PUBLISH_TRUE_POSE=${PUBLISH_TRUE_POSE:-}
+      - PEGASUS_TRUE_ODOMETRY=${PEGASUS_TRUE_ODOMETRY:-}
       # Multiplier on every rotor's thrust constant (empty = unchanged).
       - ISAAC_SIM_THRUST_SCALE=${ISAAC_SIM_THRUST_SCALE:-}
       # Pegasus physics tuning — read by pegasus/simulator/params.py
