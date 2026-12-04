@@ -1,0 +1,294 @@
+# PixelHJ baselines: reproducing the comparison flights
+
+This folder flies baseline safety filters on the AirStack Isaac Sim drone, under the same conditions
+as PixelHJ's own flights, and compares the trajectories. The first baseline is OCR
+(observation-conditioned reachability, "One Filter to Deploy Them All"; method notes in
+[ocr/README.md](ocr/README.md)). An unfiltered control flight shows that the pilot script really
+does drive into obstacles.
+
+The sections below take you from a fresh clone to a comparison table. Allow about an hour for the
+one-time setup, most of it the Docker image pull. After that, each flight takes about 5 minutes.
+
+```
+baselines/
+├── README.md               this guide
+├── fly_baseline.sh         one flight: sim bring-up, take-off, filter, results copied out
+├── fly_rooms.sh            one method in each validation room, with that room's spawn
+├── compare_flights.py      metrics + figure for any mix of PixelHJ and baseline flights in a room
+├── plot_flights.py         per-room figures and GIF: trajectories, OCR's estimated BRT over the flight
+├── keys/planar_keys.json   the pilot's key script (PixelHJ's run6 without the up/down keys)
+├── results/                flight outputs (git-ignored, except results/summary: the write-up and figures)
+└── ocr/
+    ├── README.md           how OCR is adapted to the drone, and why
+    ├── ocr_core.py         pilot, LiDAR scan, QP, network wrapper, disturbance estimator (no ROS)
+    ├── ocr_teleop.py       the ROS 2 flight node run inside the robot container
+    ├── tests/              offline tests
+    └── observation-conditioned-reachability/   upstream OCR (git submodule, pinned)
+```
+
+## What is held equal across methods
+
+| | Value | Where it is set |
+|---|---|---|
+| Rooms | PixelHJ validation seeds 39, 182, 55 (8 × 8 × 8 m, pillars, beams, spheres) | `scenes/pixelhj/room_<seed>.usda` |
+| Spawn | 39: scene default; 182: `-0.55,0`; 55: `0,0` | `fly_rooms.sh` (PixelHJ README table) |
+| Sim | Isaac Sim + Pegasus Iris, PX4 SITL, `ISAAC_SIM_THRUST_SCALE=1.1336`, room light `0,0,4` | `fly_baseline.sh` (copied from PixelHJ `fly.sh`) |
+| PX4 limits | `MPC_Z_VEL_MAX_DN/UP` 12, `MPC_ACC_DOWN/UP_MAX` 6 | `fly_baseline.sh` |
+| Take-off | AirStack take-off task to 2 m at 1 m/s, then 10 s of hover | `fly_baseline.sh` |
+| Take-over | hold, `pkill pid_controller`, check that no other command source is active, settle below 0.04 m/s | `ocr_teleop.py` (as `filtered_teleop.py`) |
+| Pilot | `planar_keys.json`; full key = `speed_share × speed_max` = 0.4 × 5 = **2 m/s**, yaw 45°/s | `KEYS`, `SPEED_SHARE` |
+| Control step | 0.05 s on the sim clock; setpoints at 50 Hz | `ocr_teleop.py` |
+| Ground truth | the simulator's true pose (`true_pose.csv`), checked against the room's exact geometry | `compare_flights.py` |
+
+The pilot is reproduced step for step from PixelHJ (`ocr_core.Pilot`). A test replays PixelHJ's
+recorded flight `k182_net` and matches its keys, velocities and yaw exactly.
+
+## 1. One-time setup
+
+### Machine
+
+- Linux x86-64 with an NVIDIA RTX GPU (Isaac Sim). Tested on an RTX 5090.
+- Docker, the NVIDIA Container Toolkit, and at least 25 GB free for the images. `./airstack.sh install` installs the first two.
+- Access to the AirLab Docker registry (`airlab-docker.andrew.cmu.edu`), to GitHub `Strike-vs-Guard/AirStack` and `castacks/PixelHJ`, and a Hugging Face account.
+- A host Python 3.10+ with `numpy`, `pyyaml` and `matplotlib` for `compare_flights.py`, plus `torch` for `export_room.py`. `pytest` (and optionally `cvxpy`) runs the tests.
+
+### Repositories
+
+The commands assume both repositories sit side by side in `~/Development`. Other locations work if
+you set `PIXELHJ` (see below).
+
+```bash
+cd ~/Development
+git clone git@github.com:Strike-vs-Guard/AirStack.git pixelhj_airstack
+cd pixelhj_airstack
+git checkout <the branch this README is on>
+git submodule update --init --recursive        # includes baselines/ocr/observation-conditioned-reachability
+
+cd ~/Development
+git clone git@github.com:castacks/PixelHJ.git  # tested at 24938e7
+```
+
+PixelHJ supplies three things: the pilot's settings JSON
+(`scripts/airstack/kernel_z3hyb2_settings.json`), `export_room.py` for the scenes, and the room
+geometry `compare_flights.py` measures against. No PixelHJ code runs during a baseline flight.
+
+### AirStack images and workspace
+
+Follow [Getting Started](../docs/getting_started/index.md). In short:
+
+```bash
+cd ~/Development/pixelhj_airstack
+./airstack.sh setup          # adds the `airstack` command and asks for registry credentials
+airstack image-pull          # the VERSION in .env (0.18.0 when this was written)
+```
+
+There is no separate build step. With `AUTOLAUNCH=true` (which `fly_baseline.sh` sets), the robot
+container builds the ROS workspace before launching, so the first bring-up takes longer.
+
+**The folder name matters.** Docker Compose names containers after the folder, and the scripts
+expect `airstack-robot-desktop-1`. `fly_baseline.sh` exports `COMPOSE_PROJECT_NAME=airstack` for
+you. Export it in your shell too before running `airstack` commands by hand.
+
+### Room scenes (not in git)
+
+`scenes/` is git-ignored, so generate the three scenes from PixelHJ. With PixelHJ at `24938e7`, this
+reproduces the scenes used here byte for byte. The configs `latest` and
+`scripts/airstack/net_config_17room.yaml` give identical files.
+
+```bash
+cd ~/Development/PixelHJ
+for R in 39 182 55; do
+  python3 scripts/airstack/export_room.py --seed $R --height 2.0 \
+      --out ~/Development/pixelhj_airstack/scenes/pixelhj/room_$R.usda
+done
+# prints each room's take-off spot: 39 (0, 0), 182 (-0.55, 0), 55 (0, 0) = the spawns in fly_rooms.sh
+```
+
+### The OCR network (gated on Hugging Face, auto-approved)
+
+1. Log in at huggingface.co, open
+   <https://huggingface.co/datasets/albertkuilin/observation-conditioned-reachability> and click
+   **Agree and access repository**. Access is granted immediately.
+2. Log in from the CLI: `hf auth login` (or `pip install -U huggingface_hub` first).
+3. Download the `results` snapshot `2025-08-19_21-41` and unpack it into the submodule. The
+   submodule's own `.gitignore` covers `results/`, so it stays clean.
+
+```bash
+cd ~/Development/pixelhj_airstack/baselines/ocr/observation-conditioned-reachability
+D=$(mktemp -d)
+hf download albertkuilin/observation-conditioned-reachability --type dataset \
+    --include "snapshots/results/2025-08-19_21-41/*" --local-dir $D
+mkdir -p results && tar -xzf $D/snapshots/results/2025-08-19_21-41/parts/part-000.tar.gz -C results
+sha256sum results/training/options.pickle results/training/checkpoints/epoch_05000.pth
+```
+
+Expected checksums:
+
+```
+8422836c1fbc68fad393cd80ccbd1131b38843da0a0df2ec26b2f5a6ffa0fcb3  results/training/options.pickle
+a6e301b59d7600fbdf0acecb517e6ffb1f6c195ae3f597eeef03bd37ca55fcde  results/training/checkpoints/epoch_05000.pth
+```
+
+Upstream's own `python scripts/sync_data.py pull results results` does the same thing. The flight
+code loads `options.pickle` through an allow-list unpickler and the checkpoint with
+`weights_only=True`, so neither file can run code.
+
+## 2. Check the setup offline (1 minute, no sim)
+
+```bash
+cd ~/Development/pixelhj_airstack
+python3 -m pytest baselines/ocr/tests -q
+```
+
+You should see 15 passed, or some skipped. The cvxpy tests skip without cvxpy, the pilot replay
+skips without PixelHJ's `results/flights/k182_net`, and the network test skips before the download.
+The same tests run in the robot image, which has no cvxpy. Expect 12 passed and 3 skipped:
+
+```bash
+docker run --rm --entrypoint bash -v $PWD/baselines:/b:ro \
+    airlab-docker.andrew.cmu.edu/airstack/airstack:v0.18.0_robot-x86-64_dev \
+    -c "cd /tmp && python3 -m pytest /b/ocr/tests -q -p no:cacheprovider"
+```
+
+## 3. Fly
+
+`fly_baseline.sh` starts with `airstack.sh down`, so make sure nobody else is using the sim on
+this machine.
+
+```bash
+cd ~/Development/pixelhj_airstack
+bash baselines/fly_rooms.sh ocr  1          # OCR in rooms 39, 182, 55 -> results/ocr_<room>_1
+bash baselines/fly_rooms.sh none 1          # unfiltered control      -> results/ctrl_<room>_1
+bash baselines/fly_rooms.sh ocr  2 182      # a repeat in one room     -> results/ocr_182_2
+```
+
+To fly a single flight, call `fly_baseline.sh` directly. Then you set the scene and spawn yourself:
+
+```bash
+SCENE=room_182.usda SPAWN=-0.55,0 bash baselines/fly_baseline.sh ocr ocr_182_1
+```
+
+| Env | Default | Meaning |
+|---|---|---|
+| `SCENE`, `SPAWN`, `ROOM_LIGHT` | `room_39.usda`, scene default, `0,0,4` | Room scene, spawn `x,y`, light |
+| `KEYS` | `baselines/keys/planar_keys.json` | Key script |
+| `SPEED_SHARE` | `0.4` | Full key = `SPEED_SHARE × 5` m/s |
+| `PIXELHJ`, `SETTINGS` | `~/Development/PixelHJ`, its `kernel_z3hyb2_settings.json` | The pilot's limits |
+| `OCR_CKPT`, `OCR_OPTIONS` | the submodule's `results/training/...` | The network |
+| `TELEOP_EXTRA` | | Extra `ocr_teleop.py` flags, e.g. `--focus-radius 4` (upstream's sim value) |
+| `NO_UP=1` | | Skip the bring-up and take-off (sim already up and hovering) |
+
+Each flight writes `baselines/results/<NAME>/`:
+
+| File | Contents |
+|---|---|
+| `flight.npz` | Per control step: `step_t_sim`, `step_p_meas`, `step_v_meas`, `step_desired` (the pilot's world velocity), `step_u` (velocity sent), `step_value`, `step_intervening`, `step_dst`, `step_lidar` (the network's 100-ray input), ...; per 50 Hz tick: `tick_*`. Also the settings, keys and OCR config as JSON |
+| `flight.log` | The node's log, ending in a summary line |
+| `true_pose.csv` | The simulator's true pose (TruePoseLogger, every 30 ms) |
+| `px4.ulg` | The PX4 log |
+| `meta.txt` | Method, scene, keys, speed share, settings path, spawn, AirStack commit |
+
+To check a flight, read the start of `flight.log`:
+
+- `cloud frame ouster: ... world x -4.07..4.08 y -4.05..4.10`: the cloud's world extent should be
+  about ±4 m, the room's walls. Extents like `y -5.4..2.7` mean the LiDAR frame is wrong (see
+  pitfalls).
+- `hover check: |odometry - true| 13.0 mm`: tens of millimetres is normal.
+- The summary line, e.g. `1081 steps, step ms median 5.5 ...; stale-cloud steps 0`: 1081 steps =
+  the 49 s script plus the 5 s hold. Stale-cloud steps should be 0.
+
+## 4. Compare
+
+```bash
+python3 baselines/compare_flights.py --room 182 \
+    baselines/results/ctrl_182_1 baselines/results/ocr_182_1 \
+    ~/Development/PixelHJ/results/flights/<a PixelHJ flight in room 182> \
+    --out baselines/results/compare_182
+```
+
+This prints a markdown table and writes `report.md`, `metrics.json` and `compare.png` (a top view
+with the obstacles cut at the flight height, plus true clearance over time). Every metric is
+computed over the control steps' time span.
+
+| Metric | Definition |
+|---|---|
+| `collided`, `min_clearance_m`, `time_in_collision_s` | True clearance = room surface distance − PixelHJ's `agent_radius` (0.1 m), on the true pose |
+| `contact`, `min_surface_m`, `time_in_contact_s` | Surface distance < 0.35 m, an estimate of the sim Iris's size (rotor hubs 0.25 m out, body box ±0.26 × ±0.24 m). `--physical-radius` changes it. A sphere, so flying 0.3 m over an obstacle also counts |
+| `disc_contacts`, `time_in_disc_contact_s`, `min_disc_surface_m` | The drone as a flat disc of radius 0.35 m at its height: a touch is any point of the disc within 0.10 m (half-thickness, an estimate) of a surface; `disc_contacts` counts separate touches. The body model to read for contact |
+| `path_m` | Horizontal path length of the true pose |
+| `pilot_gap_mps` | Mean ‖measured velocity − pilot's velocity‖ (xy): how far the flight departed from the pilot |
+| `command_gap_mps` | Mean ‖velocity sent − pilot's velocity‖ (xy): how much the filter changed the command |
+| `intervention` | Share of steps the filter acted (OCR: value below threshold; PixelHJ: `step_changed`) |
+| `stuck` | PixelHJ only: share of steps where no candidate passed |
+| `scan_err_m` | OCR only, a frame check: median distance of the scan's hits from the true surfaces. About 0.08 m when correct; about 0.7 m means a rotated LiDAR frame |
+| `step_ms_median` | Filter time per control step |
+
+### Figures, BRT and GIF per room
+
+```bash
+python3 baselines/plot_flights.py --room 182 --ocr baselines/results/ocr_182_1 \
+    --ctrl baselines/results/ctrl_182_1 --out baselines/results/summary/room_182
+```
+
+This writes, into `--out`:
+- `trajectories.png`: both flights over the obstacle layout, plus altitude;
+- `brt_snapshots.png`: OCR's estimated BRT at 8 moments. The network is re-evaluated on a grid around the drone
+  with that step's logged scan and disturbance;
+- `value_timeline.png`: OCR's value against the true rotor-disc gap;
+- `flight.gif`: about 45 s of rendering; `--no-gif` skips it;
+- `metrics.json`: metrics plus every contact, with the surface touched and whether it was in the scan band.
+
+It runs on the host and needs PixelHJ importable and torch. The first results and how to read the figures are
+in `results/summary/results_summary.md`.
+
+## 5. PixelHJ flights with the same pilot (not yet run)
+
+PixelHJ's `fly.sh` defaults to `run6_keys` at 5 m/s. For a like-for-like comparison, fly it with
+the planar script at 2 m/s. This works without editing `fly.sh`. `fly.sh` copies
+`scripts/airstack/` into the container, and a later `--settings` in `TELEOP_EXTRA` overrides its
+default. Untested so far:
+
+```bash
+cd ~/Development/PixelHJ
+cp ~/Development/pixelhj_airstack/baselines/keys/planar_keys.json scripts/airstack/
+python3 -c "import json; s=json.load(open('scripts/airstack/kernel_z3hyb2_settings.json')); s['speed_share']=0.4; \
+json.dump(s, open('scripts/airstack/kernel_z3hyb2_2mps.json','w'), indent=1)"
+AIRSTACK=~/Development/pixelhj_airstack COMPOSE_PROJECT_NAME=airstack KEYS=planar_keys \
+  TELEOP_EXTRA="--settings /opt/PixelHJ/scripts/airstack/kernel_z3hyb2_2mps.json" \
+  SCENE=room_182.usda SPAWN=-0.55,0 MODE=net ... bash scripts/airstack/fly.sh pixelhj_182_1
+```
+
+The other `MODE`/`NET_RUN`/`REFERENCE` settings are as in PixelHJ's README. `AIRSTACK` must point
+at this checkout: `fly.sh` defaults to `../AirStack`, which may be upstream AirStack.
+
+## Pinned versions
+
+| What | Version |
+|---|---|
+| AirStack fork | `Strike-vs-Guard/AirStack`, branch with `baselines/` (scene and sim changes from `pat/room-scene`, `9b23561`) |
+| AirStack images | `.env` `VERSION=0.18.0` |
+| OCR upstream | `albertklin/observation-conditioned-reachability` `92d1486` (submodule) |
+| OCR network | HF snapshot `results/2025-08-19_21-41` (`epoch_05000.pth`, checksums above) |
+| PixelHJ | `castacks/PixelHJ` `24938e7` (settings JSON, scenes, room geometry) |
+
+## Pitfalls
+
+- **The LiDAR frame is yawed 90° from base_link.** Pegasus's `spawn_rtx_lidar.py` adds a corrective
+  90° yaw to the OmniLidar prim, and the cloud is published in that frame. `ocr_teleop.py
+  --sensor-yaw-deg` defaults to 90. Without it the scan is rotated and the drone crashes.
+  `scan_err_m` catches this.
+- **Room 182 needs `SPAWN=-0.55,0`.** The default spawn is the origin. Use `fly_rooms.sh`, or set
+  `SPAWN` yourself.
+- **Robot name under host networking.** On a machine whose DNS resolves its own hostname,
+  `robot/docker/.bashrc`'s container-name lookup can return the host's name instead of the
+  container's, and the robot doesn't resolve to `robot_1` (the scripts expect `/robot_1/...` topics
+  on `ROS_DOMAIN_ID=1`). The fix in `_resolve_container_name` rejects a name equal to `hostname -s`.
+  Check with `docker exec airstack-robot-desktop-1 bash -c 'echo $ROBOT_NAME $ROS_DOMAIN_ID'`.
+- **`collided` undercounts real contact.** PixelHJ's `agent_radius` is 0.1 m, but the sim drone
+  reaches about 0.35 m. A prop strike on a pillar knocks the drone down without counting as a
+  collision, so read `disc_contacts` too (`contact`, a sphere, also counts passing over an obstacle).
+- **PX4 tracks velocity setpoints loosely.** Measured velocity trails the command by about 0.8 m/s
+  on average, so OCR's disturbance estimate often sits at its 1 m/s cap. This is how OCR is meant to
+  absorb tracking error, but it makes the filter conservative.
+- **`fly_baseline.sh` runs `airstack.sh down` first**, ending anyone else's sim session on the machine.
+- If you loop over jobs from zsh, run the loop under `bash -c`: zsh doesn't word-split `$job`.

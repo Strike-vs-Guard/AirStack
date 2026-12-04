@@ -1,0 +1,18 @@
+[
+ {"keys": "", "seconds": 2},
+ {"keys": "w", "seconds": 3},
+ {"keys": "", "seconds": 1},
+ {"keys": "s", "seconds": 4},
+ {"keys": "", "seconds": 1},
+ {"keys": "a", "seconds": 3},
+ {"keys": "", "seconds": 1},
+ {"keys": "d", "seconds": 4},
+ {"keys": "", "seconds": 1},
+ {"keys": "wa", "seconds": 3},
+ {"keys": "", "seconds": 1},
+ {"keys": "sd", "seconds": 4},
+ {"keys": "", "seconds": 1},
+ {"keys": "wq", "seconds": 8},
+ {"keys": "se", "seconds": 8},
+ {"keys": "", "seconds": 4}
+]

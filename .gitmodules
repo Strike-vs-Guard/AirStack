@@ -18,3 +18,6 @@
 	path = common/ros_packages/gui/rviz/rviz_polygon_selection_tool
 	url = https://github.com/swri-robotics/rviz_polygon_selection_tool.git
 
+[submodule "baselines/ocr/observation-conditioned-reachability"]
+	path = baselines/ocr/observation-conditioned-reachability
+	url = https://github.com/albertklin/observation-conditioned-reachability.git

@@ -69,6 +69,9 @@ nav:
               - tests/README.md
               - tests/ci-cd-orchestrator.md
           - Frame Conventions: docs/development/intermediate/frame_conventions.md
+          - PixelHJ Baselines:
+              - Reproducing the flights: baselines/README.md
+              - OCR baseline: baselines/ocr/README.md
           - Contributing: 
               - docs/development/intermediate/contributing.md
               - docs/development/intermediate/documentation.md
