@@ -92,13 +92,16 @@ sws # source the ROS2 workspace by default
 # `network_mode: host` (no embedded DNS; the lookup hits the host's resolver), nor
 # on older dockerd (e.g. the inner dockerd of the OSMO pod). In those cases the
 # lookup yields junk like "3(NXDOMAIN)", so validate the result and print nothing
-# on failure; the caller falls back below.
+# on failure; the caller falls back below. Under host networking on a machine whose
+# DNS resolves its own hostname, the lookup instead returns the HOST's name, which
+# is not a container name: treat that as a failure too.
 _resolve_container_name() {
     local ip name
     ip=$(host "$(hostname)" 2>/dev/null | awk '/has address/ {print $NF; exit}')
     [ -n "$ip" ] || return 1
     name=$(host "$ip" 2>/dev/null | awk '/domain name pointer/ {print $NF; exit}' | awk -F . '{print $1}')
     [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || return 1
+    [ "$name" != "$(hostname -s)" ] || return 1
     echo "$name"
 }
 
