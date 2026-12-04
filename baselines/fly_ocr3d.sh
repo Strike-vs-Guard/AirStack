@@ -15,6 +15,13 @@
 #                train/best.pt, train/calibration.json (CKPT, CALIBRATION override the last two)
 #   LIDAR (ouster_os0), LIDAR_MIN_RANGE (0.3)
 #   OUT (baselines/results), TELEOP_EXTRA, PX4_PARAMS (NAME:VALUE ...), NO_UP=1 (sim already up with the OS0)
+#   TRUE_STATE   1 (default): the sim of PixelHJ's fly.sh (8ed23b0 on): pegasus_attitude.patch (Pegasus no longer
+#                tilts the attitude PX4 gets by ~2 deg, the cause of the ~0.9 m slide at take-off) and
+#                PEGASUS_TRUE_ODOMETRY=1 (PX4's EKF2 fuses only the simulator's true pose and velocity, so
+#                odometry is the true state); the node takes off itself to TAKEOFF_Z (2.0 m, room frame) as
+#                PixelHJ's filtered_teleop.py does, since AirStack's take-off task cannot arm under true
+#                odometry. 0: the sim as before 2026-12-04 (the first 18 OCR v3D / control
+#                flights), patches left as they are.
 set -x
 METHOD=${1:?usage: fly_ocr3d.sh ocr|none NAME}
 N=${2:?usage: fly_ocr3d.sh ocr|none NAME}
@@ -46,12 +53,22 @@ for f in "$SETTINGS" "$KEYS" "$REFERENCE" "$AIRSTACK/scenes/pixelhj/$SCENE"; do 
 if [ "$METHOD" = ocr ]; then
   for f in "$CKPT" "$CALIBRATION"; do [ -f "$f" ] || { echo "missing $f (baselines/ocr/README.md, OCR v3D)"; exit 1; }; done
 fi
+TRUE_STATE=${TRUE_STATE:-1}
+case $TRUE_STATE in 0|1) ;; *) echo "TRUE_STATE must be 0 or 1"; exit 1 ;; esac
 mkdir -p "$OUT/$N"
 cd "$AIRSTACK"
+if [ "$TRUE_STATE" = 1 ]; then  # as PixelHJ's fly.sh: each patch applied once, skipped when present
+  PEG=simulation/isaac-sim/extensions/PegasusSimulator
+  for PATCH in "$PIXELHJ/scripts/airstack/pegasus_attitude.patch" "$PIXELHJ/scripts/airstack/pegasus_true_odometry.patch"; do
+    [ -f "$PATCH" ] || { echo "missing $PATCH (PixelHJ dev 8ed23b0 or later)"; exit 1; }
+    git apply --directory=$PEG -R --check "$PATCH" 2>/dev/null || git apply --directory=$PEG "$PATCH" \
+      || { echo "$PATCH does not apply to $AIRSTACK/$PEG"; exit 1; }
+  done
+fi
 if [ -z "$NO_UP" ]; then
   ./airstack.sh down
   rm -f "$TP"
-  env PUBLISH_TRUE_POSE=/isaac-sim/AirStack/$TP COMPOSE_PROFILES=desktop,isaac-sim-livestream AUTOLAUNCH=true \
+  env PUBLISH_TRUE_POSE=/isaac-sim/AirStack/$TP PEGASUS_TRUE_ODOMETRY=$TRUE_STATE COMPOSE_PROFILES=desktop,isaac-sim-livestream AUTOLAUNCH=true \
     ISAAC_SIM_LIVESTREAM=true ISAAC_SIM_SCENE=/isaac-sim/AirStack/scenes/pixelhj/$SCENE \
     ${SPAWN:+ISAAC_SIM_SPAWN_XY=$SPAWN} ISAAC_SIM_ROOM_LIGHT=$ROOM_LIGHT ISAAC_SIM_THRUST_SCALE=1.1336 \
     ISAAC_SIM_LIDAR_CONFIG=$LIDAR ISAAC_SIM_LIDAR_MIN_RANGE=$LIDAR_MIN_RANGE ./airstack.sh up || exit 1
@@ -77,7 +94,11 @@ if [ "$METHOD" = ocr ]; then
   docker cp "$CALIBRATION" $C:$H/model/calibration.json
   MODEL="--checkpoint $H/model/best.pt --calibration $H/model/calibration.json"
 fi
-if [ -z "$NO_UP" ]; then
+STATE_ARGS=""
+if [ "$TRUE_STATE" = 1 ]; then
+  # as PixelHJ's fly.sh: the node takes off itself (AirStack's take-off task cannot arm under true odometry)
+  STATE_ARGS="--true-frame --takeoff-z ${TAKEOFF_Z:-2.0}"
+elif [ -z "$NO_UP" ]; then
   docker exec $C bash -c "$ROS; timeout 120 ros2 action send_goal /robot_1/tasks/takeoff task_msgs/action/TakeoffTask \"{target_altitude_m: 2.0, velocity_m_s: 1.0}\" 2>&1 | tail -6"
   sleep 10
 fi
@@ -85,14 +106,14 @@ echo "odom at hover:"; docker exec $C bash -c "$ROS; timeout 5 ros2 topic echo -
 echo "true pose at hover:"; tail -1 "$AIRSTACK/$TP"
 docker exec $C bash -c "$ROS; export OCR_UPSTREAM=$H/upstream; timeout -s INT 600 python3 $H/ocr3d_teleop.py --model $METHOD $MODEL \
   --pixelhj $P --settings $H/settings.json --reference $P/room/reference.npz --keys $H/keys.json \
-  --speed-share $SPEED_SHARE --true-pose /root/AirStack/$TP ${TELEOP_EXTRA:-} --out /bags/$N.npz > /bags/$N.log 2>&1"
+  --speed-share $SPEED_SHARE --true-pose /root/AirStack/$TP $STATE_ARGS ${TELEOP_EXTRA:-} --out /bags/$N.npz > /bags/$N.log 2>&1"
 echo "teleop exit $?"
 docker cp $C:/bags/$N.npz "$OUT/$N/flight.npz"
 docker cp $C:/bags/$N.log "$OUT/$N/flight.log"
 cp "$AIRSTACK/$TP" "$OUT/$N/true_pose.csv"
-printf 'method=%s3d\nroom=%s\nscene=%s\nkeys=%s\nspeed_share=%s\nsettings=%s\nlidar=%s min_range %s\ncheckpoint=%s\ncalibration=%s\nspawn=%s\ngit=%s\n' \
+printf 'method=%s3d\nroom=%s\nscene=%s\nkeys=%s\nspeed_share=%s\nsettings=%s\nlidar=%s min_range %s\ncheckpoint=%s\ncalibration=%s\nspawn=%s\ntrue_state=%s\ngit=%s\n' \
   "$METHOD" "$ROOM" "$SCENE" "$KEYS" "$SPEED_SHARE" "$SETTINGS" "$LIDAR" "$LIDAR_MIN_RANGE" "$CKPT" "$CALIBRATION" \
-  "${SPAWN:-default}" "$(git -C "$AIRSTACK" rev-parse --short HEAD)" > "$OUT/$N/meta.txt"
+  "${SPAWN:-default}" "$TRUE_STATE" "$(git -C "$AIRSTACK" rev-parse --short HEAD)" > "$OUT/$N/meta.txt"
 tail -20 "$OUT/$N/flight.log"
 U=$(docker exec isaac-sim-livestream bash -c "find /tmp -name '*.ulg' -printf '%T@ %p\\n' | sort -n | tail -1 | cut -d' ' -f2")
 [ -n "$U" ] && docker cp isaac-sim-livestream:$U "$OUT/$N/px4.ulg"

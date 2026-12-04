@@ -58,6 +58,9 @@ CLOUD_STALE_S = 0.5
 CLOUDS_MERGED = 2     # the RTX lidar's messages miss an azimuth wedge every other frame (smoke_ocr3d_39):
 #                       the image is built from the union of the last two clouds, each placed with its own pose
 HOLD_AFTER_S = 5.0
+TAKEOFF_SPEED = 1.0     # m/s climb (--takeoff-z): PixelHJ filtered_teleop.py's, the speed AirStack's take-off task flew
+TAKEOFF_STREAM_S = 1.0  # sim s of setpoints before OFFBOARD: PX4 drops offboard after COM_OF_LOSS_T (1 s) without them
+SERVICE_WAIT_S = 5.0
 NS = "/robot_1/interface"
 GRAVITY = 9.81
 
@@ -388,6 +391,7 @@ def ros_run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0915
     from geometry_msgs.msg import PoseStamped, TwistStamped
     from mav_msgs.msg import AttitudeThrust, RateThrust, RollPitchYawrateThrust, TorqueThrust
     from mavros_msgs.msg import AttitudeTarget, PositionTarget
+    from mavros_msgs.srv import CommandBool, SetMode
     from nav_msgs.msg import Odometry
     from rclpy.clock import Clock, ClockType
     from rclpy.node import Node
@@ -408,7 +412,11 @@ def ros_run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0915
 
     f = Flight(args)
     origin = np.asarray(args.origin, float)
-    if args.true_pose:
+    if args.true_frame:
+        # PX4 fuses the true pose (Pegasus PEGASUS_TRUE_ODOMETRY=1): its local frame is the room frame
+        origin = np.zeros(3)
+        print("[ocr3d] --true-frame: PX4 local frame = room frame (origin 0), odometry = PX4's fusion of the true state")
+    elif args.true_pose:
         origin = rest_pose(args.true_pose)
         print(f"[ocr3d] odometry origin = true rest pose {np.round(origin, 4)}")
     offset = np.asarray(args.sensor_offset, float)
@@ -480,6 +488,11 @@ def ros_run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0915
             now = self.now()
             if self.mode == "hold":
                 p, u, a, yaw = self.hold_p, np.zeros(3), np.zeros(3), self.hold_yaw
+            elif self.mode == "climb":  # straight up from hold_p at TAKEOFF_SPEED for climb_T, x, y and yaw held
+                s_ = min(now - self.t_climb, self.climb_T)
+                p = self.hold_p + np.array([0.0, 0.0, TAKEOFF_SPEED * s_])
+                u = np.array([0.0, 0.0, TAKEOFF_SPEED if s_ < self.climb_T else 0.0])
+                a, yaw = np.zeros(3), self.hold_yaw
             else:
                 while now >= self.t_step + f.dt and not f.done():
                     self.t_step += f.dt
@@ -497,12 +510,47 @@ def ros_run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0915
             self.ticks.append(dict(t=now, p_ref=np.asarray(p, float), u_ref=np.asarray(u, float),
                                    a_ref=np.asarray(a, float), yaw_ref=float(yaw), p_meas=np.asarray(self.pos, float),
                                    v_meas=np.asarray(self.vel, float), yaw_meas=self.yaw, step=f.k,
-                                   phase={"hold": 0, "fly": 2}[self.mode]))
+                                   phase={"hold": 0, "fly": 2, "climb": 3}[self.mode]))
 
         def spin_for(self, seconds: float) -> None:
             end = self.now() + seconds
             while rclpy.ok() and self.now() < end:
                 rclpy.spin_once(self, timeout_sec=0.01)
+
+        def mavros_call(self, typ: Any, name: str, request: Any) -> Any:
+            client = self.create_client(typ, f"{NS}/mavros/{name}")
+            if not client.wait_for_service(timeout_sec=SERVICE_WAIT_S):
+                return None
+            future = client.call_async(request)
+            rclpy.spin_until_future_complete(self, future, timeout_sec=SERVICE_WAIT_S)
+            return future.result()
+
+        def takeoff(self, z: float) -> bool:
+            """PixelHJ filtered_teleop.py's take-off: stop pid_controller, stream a hold at the rest pose,
+            OFFBOARD, arm, climb straight to room height z and hold there. False (logged) if a step fails."""
+            r = subprocess.run(["pkill", "-x", "pid_controller"], check=False)
+            self.get_logger().info(f"take-off: pkill pid_controller -> exit {r.returncode} (1 = no such process)")
+            self.hold_p, self.hold_yaw, self.mode = np.array(self.pos), self.yaw, "hold"
+            dz = z - self.hold_p[2]
+            if dz <= 0:
+                self.get_logger().error(f"take-off height {z} m is not above the rest pose {self.hold_p}")
+                return False
+            self.spin_for(TAKEOFF_STREAM_S)
+            res = self.mavros_call(SetMode, "set_mode", SetMode.Request(custom_mode="OFFBOARD"))
+            if res is None or not res.mode_sent:
+                self.get_logger().error(f"take-off: set_mode OFFBOARD failed ({res})")
+                return False
+            res = self.mavros_call(CommandBool, "cmd/arming", CommandBool.Request(value=True))
+            if res is None or not res.success:
+                self.get_logger().error(f"take-off: arming failed ({res})")
+                return False
+            self.climb_T, self.t_climb, self.mode = dz / TAKEOFF_SPEED, self.now(), "climb"
+            self.get_logger().info(f"take-off: armed, climbing {dz:.2f} m at {TAKEOFF_SPEED} m/s from "
+                                   f"{np.round(self.hold_p, 3)}, yaw {math.degrees(self.hold_yaw):.1f} deg")
+            self.spin_for(self.climb_T)
+            self.hold_p, self.mode = self.hold_p + np.array([0.0, 0.0, dz]), "hold"
+            self.get_logger().info(f"take-off: at {np.round(self.pos, 3)} (target {np.round(self.hold_p, 3)}), holding")
+            return True
 
         def settle(self) -> bool:
             begin, calm = self.now(), None
@@ -525,6 +573,15 @@ def ros_run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0915
         if n.pos is None or n.now() == 0.0:
             n.get_logger().error("no odometry or no /clock; exiting without sending anything")
             return
+        if args.takeoff_z is not None:
+            if not n.takeoff(args.takeoff_z):
+                n.spin_for(1.0)
+                return
+            if not n.settle():
+                n.get_logger().error(f"take-off: |v| did not settle below {SETTLE_SPEED} m/s at the top; holding 1 s, exiting")
+                n.spin_for(1.0)
+                return
+            n.get_logger().info(f"take-off: settled at {np.round(n.pos, 3)}")
         if f.filter is not None:
             end = time.monotonic() + CLOUD_WAIT_S
             while n.cloud is None and time.monotonic() < end:
@@ -607,6 +664,11 @@ def main() -> None:
     ap.add_argument("--speed-share", type=float, default=None)
     ap.add_argument("--true-pose", default=None)
     ap.add_argument("--origin", type=float, nargs=3, default=[0.0, 0.0, 0.0])
+    ap.add_argument("--true-frame", action="store_true",
+                    help="PX4 fuses the true pose (PEGASUS_TRUE_ODOMETRY=1): its local frame is the room frame, origin 0")
+    ap.add_argument("--takeoff-z", type=float, default=None,
+                    help="take off to this room height (m) as PixelHJ's filtered_teleop.py does (OFFBOARD, arm, "
+                         "climb at 1 m/s), in place of AirStack's take-off task, which cannot arm under true odometry")
     ap.add_argument("--odom-topic", default="/robot_1/odometry_conversion/odometry")
     ap.add_argument("--cloud-topic", default="/robot_1/sensors/ouster/point_cloud_raw")
     ap.add_argument("--sensor-offset", type=float, nargs=3, default=[0.0, 0.0, 0.025])

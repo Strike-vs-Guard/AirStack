@@ -231,7 +231,7 @@ def main() -> None:
     ap.add_argument("--no-gif", action="store_true")
     args = ap.parse_args()
     sys.path.insert(0, str(args.pixelhj))
-    room = pf.cf.load_room(args.pixelhj, str(args.pixelhj / "scripts/airstack/net_config_17room.yaml"), args.room, None)
+    room = pf.cf.load_room(args.pixelhj, pf.cf.default_config(args.pixelhj), args.room, None)
     args.out.mkdir(parents=True, exist_ok=True)
     ocr = pf.Flight(args.ocr, room)
     ctrl = pf.Flight(args.ctrl, room) if args.ctrl else None

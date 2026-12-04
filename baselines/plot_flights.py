@@ -412,7 +412,7 @@ def main() -> None:
     import matplotlib
 
     matplotlib.use("Agg")
-    room = cf.load_room(args.pixelhj, args.config or str(args.pixelhj / "scripts/airstack/net_config_17room.yaml"),
+    room = cf.load_room(args.pixelhj, args.config or cf.default_config(args.pixelhj),
                         args.room, None)
     ocr = Flight(args.ocr, room)
     ctrl = Flight(args.ctrl, room) if args.ctrl else None

@@ -47,6 +47,13 @@ def disc_surface(room, p: np.ndarray, rings=((0.0, 1), (0.5, 8), (1.0, 24))) -> 
     return (room.clearance(pts) + room.agent_radius).reshape(len(p), len(offs)).min(1)
 
 
+def default_config(pixelhj: Path) -> str:
+    """net_config_17room_keys.yaml where present (PixelHJ dev 8ed23b0's DeployConfig needs two keys the 17-room
+    config lacks; baselines/README.md section 7), else net_config_17room.yaml."""
+    keys = pixelhj / "scripts/airstack/net_config_17room_keys.yaml"
+    return str(keys if keys.exists() else pixelhj / "scripts/airstack/net_config_17room.yaml")
+
+
 def load_room(pixelhj: Path, config: str, seed: int, radius: float | None):
     sys.path.insert(0, str(pixelhj))
     from utils.config import load_config
@@ -239,7 +246,7 @@ def main() -> None:
     ap.add_argument("--physical-radius", type=float, default=PHYSICAL_RADIUS, help="contact radius (m)")
     ap.add_argument("--out", type=Path, default=None, help="folder for report.md, metrics.json, compare.png")
     args = ap.parse_args()
-    config = args.config or str(args.pixelhj / "scripts/airstack/net_config_17room.yaml")
+    config = args.config or default_config(args.pixelhj)
     room = load_room(args.pixelhj, config, args.room, args.radius)
     globals()["PHYSICAL_RADIUS"] = args.physical_radius
     rows = [flight_metrics(f, room) for f in args.flights]
