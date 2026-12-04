@@ -1,0 +1,234 @@
+{
+ "ocr": {
+  "name": "ocr_182_1",
+  "method": "ocr",
+  "duration_s": 53.99999999999694,
+  "path_m": 60.415652390147734,
+  "min_clearance_m": 0.11869036919199702,
+  "collided": false,
+  "time_in_collision_s": 0.0,
+  "min_surface_m": 0.21869036919199702,
+  "contact": true,
+  "time_in_contact_s": 6.059999000000005,
+  "disc_contact": true,
+  "min_disc_surface_m": -0.09317900000000012,
+  "time_in_disc_contact_s": 4.379999999999981,
+  "disc_contacts": 4,
+  "first_collision_s": NaN,
+  "z_range_m": [
+   1.213551,
+   1.712915
+  ],
+  "pilot_gap_mps": 0.9583349092632776,
+  "step_ms_median": 7.024491002084687,
+  "step_ms_p90": 9.540066006593406,
+  "command_gap_mps": 0.4905633302155758,
+  "intervention": 0.41905642923219244,
+  "stale_steps": 0,
+  "snaps": 185,
+  "scan_err_m": 0.07269633328501746
+ },
+ "ctrl": {
+  "name": "ctrl_182_1",
+  "method": "none",
+  "duration_s": 53.99999999999694,
+  "path_m": 46.54052857944277,
+  "min_clearance_m": -0.04590700000000006,
+  "collided": true,
+  "time_in_collision_s": 20.729998999999992,
+  "min_surface_m": 0.05409299999999995,
+  "contact": true,
+  "time_in_contact_s": 32.36999900000002,
+  "disc_contact": true,
+  "min_disc_surface_m": -0.2959069999999997,
+  "time_in_disc_contact_s": 33.719999,
+  "disc_contacts": 8,
+  "first_collision_s": 23.109999347000006,
+  "z_range_m": [
+   0.221182,
+   2.074146
+  ],
+  "pilot_gap_mps": 1.2650943999725948,
+  "step_ms_median": 0.13580400263890624,
+  "step_ms_p90": 0.15768498997204006,
+  "command_gap_mps": 0.0
+ },
+ "ocr_contacts": 4,
+ "ctrl_contacts": 8,
+ "ocr_fall_t": null,
+ "ctrl_fall_t": 33.759999347,
+ "ocr_contact_events": [
+  {
+   "t": 5.140000311000001,
+   "duration": 1.3499999999999943,
+   "gap": -0.09317900000000012,
+   "z": 1.650219,
+   "kind": "wall",
+   "xy": [
+    3.743179,
+    -0.728917
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": true
+  },
+  {
+   "t": 20.139999311000004,
+   "duration": 0.39000000000000057,
+   "gap": 0.06764079859107042,
+   "z": 1.677459,
+   "kind": "sphere",
+   "xy": [
+    -2.631969,
+    -3.366065
+   ],
+   "seen": true,
+   "keys": "wa",
+   "intervening": true
+  },
+  {
+   "t": 28.479999311000007,
+   "duration": 1.7099999999999937,
+   "gap": -0.013027211133728511,
+   "z": 1.673532,
+   "kind": "sphere",
+   "xy": [
+    -2.569364,
+    -3.457803
+   ],
+   "seen": true,
+   "keys": "wq",
+   "intervening": false
+  },
+  {
+   "t": 34.86999931100001,
+   "duration": 0.8099999999999881,
+   "gap": -0.01282099999999975,
+   "z": 1.521419,
+   "kind": "wall",
+   "xy": [
+    -3.662821,
+    0.10649
+   ],
+   "seen": true,
+   "keys": "wq",
+   "intervening": true
+  }
+ ],
+ "ctrl_contact_events": [
+  {
+   "t": 5.080000347000002,
+   "duration": 0.4200000000000017,
+   "gap": -0.13330399999999987,
+   "z": 1.748443,
+   "kind": "wall",
+   "xy": [
+    3.783304,
+    -1.014856
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  },
+  {
+   "t": 8.289999346999998,
+   "duration": 5.489999999999995,
+   "gap": -0.11823599999999956,
+   "z": 1.818054,
+   "kind": "wall",
+   "xy": [
+    -3.768236,
+    -1.528385
+   ],
+   "seen": true,
+   "keys": "s",
+   "intervening": false
+  },
+  {
+   "t": 15.129999347000002,
+   "duration": 0.6599999999999966,
+   "gap": -0.07381499999999974,
+   "z": 2.065502,
+   "kind": "wall",
+   "xy": [
+    -0.672822,
+    3.723815
+   ],
+   "seen": true,
+   "keys": "d",
+   "intervening": false
+  },
+  {
+   "t": 17.499999346999992,
+   "duration": 0.21000000000000796,
+   "gap": -0.05459600000000009,
+   "z": 1.721197,
+   "kind": "wall",
+   "xy": [
+    -3.704596,
+    1.680138
+   ],
+   "seen": true,
+   "keys": "d",
+   "intervening": false
+  },
+  {
+   "t": 22.449999346999995,
+   "duration": 0.3299999999999983,
+   "gap": 0.005157999999999774,
+   "z": 1.591864,
+   "kind": "wall",
+   "xy": [
+    -0.344968,
+    3.644842
+   ],
+   "seen": true,
+   "keys": "wa",
+   "intervening": false
+  },
+  {
+   "t": 22.929999347,
+   "duration": 1.7099999999999937,
+   "gap": -0.11793223157349925,
+   "z": 1.221534,
+   "kind": "beam",
+   "xy": [
+    0.566899,
+    3.322403
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  },
+  {
+   "t": 27.159999347000003,
+   "duration": 2.8499999999999943,
+   "gap": -0.16490899999999972,
+   "z": 1.984049,
+   "kind": "wall",
+   "xy": [
+    -3.814909,
+    2.699
+   ],
+   "seen": true,
+   "keys": "sd",
+   "intervening": false
+  },
+  {
+   "t": 32.199999346999995,
+   "duration": 21.839999000000006,
+   "gap": -0.2959069999999997,
+   "z": 0.588446,
+   "kind": "wall",
+   "xy": [
+    -3.666193,
+    3.945907
+   ],
+   "seen": true,
+   "keys": "wq",
+   "intervening": false
+  }
+ ],
+ "ocr_min_z": 1.213551,
+ "ctrl_min_z": 0.221182
+}

@@ -1,0 +1,472 @@
+{
+ "ocr": {
+  "name": "ocr_39_1",
+  "method": "ocr",
+  "duration_s": 53.99999999999693,
+  "path_m": 55.05017543906315,
+  "min_clearance_m": -0.04700700000000016,
+  "collided": true,
+  "time_in_collision_s": 4.3799989999999696,
+  "min_surface_m": 0.052992999999999846,
+  "contact": true,
+  "time_in_contact_s": 13.46999799999999,
+  "disc_contact": true,
+  "min_disc_surface_m": -0.2970069999999998,
+  "time_in_disc_contact_s": 17.519998000000015,
+  "disc_contacts": 14,
+  "first_collision_s": 42.939999372,
+  "z_range_m": [
+   0.062292,
+   2.435132
+  ],
+  "pilot_gap_mps": 1.1381089852382604,
+  "step_ms_median": 6.644860011874698,
+  "step_ms_p90": 9.83031900250353,
+  "command_gap_mps": 0.7981908929376509,
+  "intervention": 0.6290471785383904,
+  "stale_steps": 0,
+  "snaps": 241,
+  "scan_err_m": 0.07750890077776562
+ },
+ "ctrl": {
+  "name": "ctrl_39_1",
+  "method": "none",
+  "duration_s": 53.99999999999693,
+  "path_m": 65.43066216539493,
+  "min_clearance_m": -0.0003812559233651036,
+  "collided": true,
+  "time_in_collision_s": 0.060000000000002274,
+  "min_surface_m": 0.0996187440766349,
+  "contact": true,
+  "time_in_contact_s": 20.729999,
+  "disc_contact": true,
+  "min_disc_surface_m": -0.19435100000000013,
+  "time_in_disc_contact_s": 25.589998999999963,
+  "disc_contacts": 15,
+  "first_collision_s": 43.839999264,
+  "z_range_m": [
+   0.20946,
+   2.090638
+  ],
+  "pilot_gap_mps": 0.954384173824291,
+  "step_ms_median": 0.13604199921246618,
+  "step_ms_p90": 0.15829800395295024,
+  "command_gap_mps": 0.0
+ },
+ "ocr_contacts": 14,
+ "ctrl_contacts": 15,
+ "ocr_fall_t": 42.729999371999995,
+ "ctrl_fall_t": 40.749999263999996,
+ "ocr_contact_events": [
+  {
+   "t": 5.500000372000002,
+   "duration": 0.9599989999999963,
+   "gap": -0.08936299999999964,
+   "z": 1.670298,
+   "kind": "wall",
+   "xy": [
+    3.739363,
+    -0.854308
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  },
+  {
+   "t": 10.059999371999993,
+   "duration": 0.8100000000000023,
+   "gap": -0.14870700220911331,
+   "z": 1.680344,
+   "kind": "pillar",
+   "xy": [
+    -2.474218,
+    -0.905181
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  },
+  {
+   "t": 18.489999372,
+   "duration": 0.75,
+   "gap": -0.08446782606773925,
+   "z": 1.722376,
+   "kind": "pillar",
+   "xy": [
+    -2.484749,
+    -0.747273
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  },
+  {
+   "t": 23.379999372,
+   "duration": 0.4200000000000017,
+   "gap": -0.02337100000000003,
+   "z": 1.691389,
+   "kind": "wall",
+   "xy": [
+    2.25011,
+    3.673371
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": true
+  },
+  {
+   "t": 28.239999372,
+   "duration": 1.4699999999999989,
+   "gap": -0.1097809999999999,
+   "z": 1.742266,
+   "kind": "wall",
+   "xy": [
+    -3.759781,
+    -2.741908
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": true
+  },
+  {
+   "t": 33.459999372,
+   "duration": 0.4200000000000017,
+   "gap": -0.015953448497141975,
+   "z": 1.715292,
+   "kind": "pillar",
+   "xy": [
+    -2.785716,
+    -1.505083
+   ],
+   "seen": true,
+   "keys": "wq",
+   "intervening": false
+  },
+  {
+   "t": 34.41999937199999,
+   "duration": 0.8100000000000023,
+   "gap": -0.11827402632240266,
+   "z": 1.504409,
+   "kind": "pillar",
+   "xy": [
+    -3.129602,
+    -1.226293
+   ],
+   "seen": true,
+   "keys": "wq",
+   "intervening": true
+  },
+  {
+   "t": 35.55999937199999,
+   "duration": 0.6300000000000097,
+   "gap": -0.002059000000000033,
+   "z": 1.632405,
+   "kind": "wall",
+   "xy": [
+    -3.652059,
+    -0.924061
+   ],
+   "seen": true,
+   "keys": "wq",
+   "intervening": true
+  },
+  {
+   "t": 40.05999937199999,
+   "duration": 0.2400000000000091,
+   "gap": -0.019653910266207858,
+   "z": 1.695335,
+   "kind": "pillar",
+   "xy": [
+    -2.521769,
+    -1.401793
+   ],
+   "seen": true,
+   "keys": "se",
+   "intervening": false
+  },
+  {
+   "t": 41.769999372,
+   "duration": 0.8400000000000034,
+   "gap": -0.15645364797299652,
+   "z": 1.603219,
+   "kind": "pillar",
+   "xy": [
+    2.221303,
+    -3.466085
+   ],
+   "seen": true,
+   "keys": "se",
+   "intervening": true
+  },
+  {
+   "t": 42.939999372,
+   "duration": 0.20999999999999375,
+   "gap": 0.063824,
+   "z": 0.063824,
+   "kind": "floor",
+   "xy": [
+    1.605493,
+    -3.264294
+   ],
+   "seen": false,
+   "keys": "se",
+   "intervening": true
+  },
+  {
+   "t": 43.959999372,
+   "duration": 3.0600000000000023,
+   "gap": -0.2970069999999998,
+   "z": 2.402251,
+   "kind": "wall",
+   "xy": [
+    0.9706,
+    -3.947007
+   ],
+   "seen": true,
+   "keys": "se",
+   "intervening": true
+  },
+  {
+   "t": 47.079999372,
+   "duration": 4.91999899999999,
+   "gap": -0.2945529999999996,
+   "z": 0.571683,
+   "kind": "wall",
+   "xy": [
+    -0.403284,
+    -3.944553
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  },
+  {
+   "t": 52.449998371999996,
+   "duration": 1.5900000000000034,
+   "gap": -0.29658499999999943,
+   "z": 0.510277,
+   "kind": "wall",
+   "xy": [
+    0.296175,
+    -3.946585
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": true
+  }
+ ],
+ "ctrl_contact_events": [
+  {
+   "t": 5.050000264000005,
+   "duration": 0.269999999999996,
+   "gap": -0.0853729999999997,
+   "z": 1.660574,
+   "kind": "wall",
+   "xy": [
+    3.735373,
+    -0.709928
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  },
+  {
+   "t": 6.100000264000002,
+   "duration": 0.030000000000001137,
+   "gap": 0.09781963890410336,
+   "z": 1.650499,
+   "kind": "pillar",
+   "xy": [
+    1.974651,
+    -0.465025
+   ],
+   "seen": true,
+   "keys": "s",
+   "intervening": false
+  },
+  {
+   "t": 8.500000264000008,
+   "duration": 2.5199989999999985,
+   "gap": -0.12368500000000004,
+   "z": 1.834605,
+   "kind": "wall",
+   "xy": [
+    -3.773685,
+    -0.265
+   ],
+   "seen": true,
+   "keys": "s",
+   "intervening": false
+  },
+  {
+   "t": 11.439999264000008,
+   "duration": 0.47999999999998977,
+   "gap": 0.020886742142865122,
+   "z": 1.660481,
+   "kind": "pillar",
+   "xy": [
+    -3.280738,
+    -0.760379
+   ],
+   "seen": true,
+   "keys": "a",
+   "intervening": false
+  },
+  {
+   "t": 14.199999263999999,
+   "duration": 0.3299999999999983,
+   "gap": -0.10731399999999969,
+   "z": 1.648164,
+   "kind": "wall",
+   "xy": [
+    -2.942475,
+    3.757314
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  },
+  {
+   "t": 15.879999264000006,
+   "duration": 1.019999999999996,
+   "gap": -0.1172641306788893,
+   "z": 1.667262,
+   "kind": "pillar",
+   "xy": [
+    -3.262817,
+    2.231252
+   ],
+   "seen": true,
+   "keys": "d",
+   "intervening": false
+  },
+  {
+   "t": 18.759999264,
+   "duration": 1.710000000000008,
+   "gap": -0.08943499999999993,
+   "z": 1.733582,
+   "kind": "wall",
+   "xy": [
+    -3.739435,
+    -3.518021
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  },
+  {
+   "t": 26.46999926400001,
+   "duration": 0.4199999999999875,
+   "gap": -0.13407087255187047,
+   "z": 1.612449,
+   "kind": "pillar",
+   "xy": [
+    -2.6134,
+    -1.292935
+   ],
+   "seen": true,
+   "keys": "sd",
+   "intervening": false
+  },
+  {
+   "t": 27.60999926400001,
+   "duration": 1.9799999999999898,
+   "gap": -0.17039799999999958,
+   "z": 1.199125,
+   "kind": "wall",
+   "xy": [
+    -3.820398,
+    -2.020492
+   ],
+   "seen": true,
+   "keys": "sd",
+   "intervening": false
+  },
+  {
+   "t": 31.35999926400001,
+   "duration": 0.35999999999999943,
+   "gap": 0.021966933896296975,
+   "z": 1.801792,
+   "kind": "pillar",
+   "xy": [
+    -2.350725,
+    -1.285096
+   ],
+   "seen": true,
+   "keys": "wq",
+   "intervening": false
+  },
+  {
+   "t": 33.129999264000006,
+   "duration": 0.35999999999999943,
+   "gap": -0.11521600000000021,
+   "z": 1.722559,
+   "kind": "wall",
+   "xy": [
+    -3.765216,
+    1.600094
+   ],
+   "seen": true,
+   "keys": "wq",
+   "intervening": false
+  },
+  {
+   "t": 35.529999264,
+   "duration": 0.960000000000008,
+   "gap": -0.089802483667309,
+   "z": 1.963912,
+   "kind": "pillar",
+   "xy": [
+    -2.5086,
+    -0.712079
+   ],
+   "seen": true,
+   "keys": "wq",
+   "intervening": false
+  },
+  {
+   "t": 37.869999264,
+   "duration": 3.5400000000000063,
+   "gap": -0.19435100000000013,
+   "z": 1.443953,
+   "kind": "wall",
+   "xy": [
+    -3.844351,
+    -3.45651
+   ],
+   "seen": true,
+   "keys": "se",
+   "intervening": false
+  },
+  {
+   "t": 42.039999264,
+   "duration": 5.609999999999999,
+   "gap": -0.15861130316686398,
+   "z": 1.377493,
+   "kind": "pillar",
+   "xy": [
+    -2.719241,
+    -0.676249
+   ],
+   "seen": true,
+   "keys": "se",
+   "intervening": false
+  },
+  {
+   "t": 47.85999926400001,
+   "duration": 5.549999999999997,
+   "gap": -0.11048599999999986,
+   "z": 1.814954,
+   "kind": "wall",
+   "xy": [
+    -3.760486,
+    -1.063445
+   ],
+   "seen": true,
+   "keys": "",
+   "intervening": false
+  }
+ ],
+ "ocr_min_z": 0.062292,
+ "ctrl_min_z": 0.20946
+}
