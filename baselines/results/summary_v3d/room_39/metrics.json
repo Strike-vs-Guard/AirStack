@@ -1,0 +1,59 @@
+{
+ "ocr": {
+  "name": "ocr3d_39_1",
+  "method": "ocr3d",
+  "duration_s": 62.99999999999771,
+  "path_m": 75.80229143444689,
+  "min_clearance_m": -0.047411999999999926,
+  "collided": true,
+  "time_in_collision_s": 11.190000000000012,
+  "min_surface_m": 0.05258800000000008,
+  "contact": true,
+  "time_in_contact_s": 20.36999899999998,
+  "disc_contact": true,
+  "min_disc_surface_m": -0.22733225799400156,
+  "time_in_disc_contact_s": 24.299999,
+  "disc_contacts": 24,
+  "first_collision_s": 17.049999553999996,
+  "z_range_m": [
+   0.062817,
+   7.947412
+  ],
+  "pilot_gap_mps": 3.1535678414666597,
+  "step_ms_median": 28.866705994005315,
+  "step_ms_p90": 53.96011700213421,
+  "gt_value_min": -3.3061245919414257,
+  "gt_unsafe_steps": 1172,
+  "command_gap_mps": 2.565040022451359,
+  "intervention": 1.0,
+  "stale_steps": 0,
+  "scan_err_m": 0.09823078277073805
+ },
+ "ctrl": {
+  "name": "none3d_39_1",
+  "method": "none3d",
+  "duration_s": 62.99999999999642,
+  "path_m": 30.312168455532635,
+  "min_clearance_m": -0.047013999999999806,
+  "collided": true,
+  "time_in_collision_s": 41.339999000000006,
+  "min_surface_m": 0.0529860000000002,
+  "contact": true,
+  "time_in_contact_s": 54.86999900000001,
+  "disc_contact": true,
+  "min_disc_surface_m": -0.2970139999999999,
+  "time_in_disc_contact_s": 54.539998999999995,
+  "disc_contacts": 8,
+  "first_collision_s": 7.569999362999994,
+  "z_range_m": [
+   0.06175,
+   3.341776
+  ],
+  "pilot_gap_mps": 6.253502143338478,
+  "step_ms_median": 4.880518012214452,
+  "step_ms_p90": 5.899487994611263,
+  "gt_value_min": -3.997161446128185,
+  "gt_unsafe_steps": 1215,
+  "command_gap_mps": 1.3403159275115493
+ }
+}
