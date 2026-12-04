@@ -123,4 +123,4 @@ room), which is why the goal routes above are the main result. Per flight:
   [per_route.csv](per_route.csv), the figure, and [routes_lines.json](routes_lines.json) (each route's blocked flag
   and straight length).
 - **Versions:** PixelHJ `dev` 413702e; AirStack `pat/room-scene`, flown at 1b9af4c. The sim is unchanged
-  since; the baselines code is in the commit that adds this file.
+  since; the baselines code is commit 865fdd1.
