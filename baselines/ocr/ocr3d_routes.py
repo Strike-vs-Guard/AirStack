@@ -161,6 +161,27 @@ class ScanOCR:
         return out
 
 
+class ExactOCR:
+    """OCR's rule on PixelHJ's exact reference value of the room (central differences; ocr3d_teleop.py
+    GTFilter): a check of the rule and of this arm, not a method (`--value exact`)."""
+
+    def __init__(self, reference: str, governed: Any, threshold: float, slack_coeff: float,
+                 candidates: np.ndarray) -> None:
+        from ocr3d_teleop import GTFilter
+        from utils.governed.flight.filter import GridValue
+
+        z = np.load(reference)
+        axes = [z[f"axis_{i}"] for i in range(7)]
+        self.gt = GTFilter(GridValue(axes, z["value"]), axes, governed, threshold, 0.0, slack_coeff, candidates)
+        self.meta = {"value": "exact", "reference": reference, "threshold": threshold, "slack_coeff": slack_coeff}
+
+    def filter(self, position: np.ndarray, rotation: np.ndarray, p: np.ndarray, u: np.ndarray, zeta: float,
+               a_nom: np.ndarray, dt: float, usable_speed: float) -> dict:
+        out = self.gt.filter(p, u, zeta, position, yaw_of(rotation), a_nom, dt, usable_speed)
+        out["valid_share"] = 1.0
+        return out
+
+
 def make_flight_class(RF: Any) -> type:
     """RouteFlight with OCR's filter: `OCRRouteFlight.ocr` (a ScanOCR) is set before flying."""
 
@@ -235,11 +256,14 @@ def plan_record(path: str) -> dict:
     return record
 
 
-def build_ocr(args: argparse.Namespace, deploy: Any, room: int, field_root: str) -> ScanOCR:
+def build_ocr(args: argparse.Namespace, deploy: Any, room: int, field_root: str) -> "ScanOCR | ExactOCR":
     from utils.governed.flight.filter import candidate_lattice
 
     world = deploy.room(room).world
     candidates = candidate_lattice(world.governed.accel_max, deploy.config.deploy.candidate_levels, 3)
+    if getattr(args, "value", "network") == "exact":
+        return ExactOCR(os.path.join(field_root, f"room{room}", "reference.npz"), world.governed, args.threshold,
+                        args.slack_coeff, candidates)
     return ScanOCR(args.checkpoint, args.calibration, args.margin, os.path.join(field_root, f"room{room}"),
                    args.device, world.governed, args.threshold, args.slack_coeff, candidates)
 
@@ -280,8 +304,11 @@ def cmd_check(args: argparse.Namespace) -> None:
     deploy = RF.Deploy(pixelhj, record["config"], record["set"], record["network"], args.device or "cpu")
     from utils.governed.flight.simulator import AnalyticSimulator
 
-    Flight = make_flight_class(RF)
-    Flight.ocr = build_ocr(args, deploy, args.room, args.fields)
+    if args.method == SOURCE:
+        Flight = make_flight_class(RF)
+        Flight.ocr = build_ocr(args, deploy, args.room, args.fields)
+    else:
+        Flight = RF.RouteFlight
     setup = deploy.room(args.room)
     out = Path(args.out) if args.out else None
     for k in args.routes:
@@ -296,15 +323,15 @@ def cmd_check(args: argparse.Namespace) -> None:
             drone = sim.advance(flight.reference, float(command.yaw_rate[0])).state
         res = flight.result()
         s, rec = res["summary"], flight.record
+        ocr = (f", OCR intervening {100 * s['ocr_intervening_share']:.0f}%, OCR V min {min(rec['ocr_value']):.3f}"
+               if args.method == SOURCE else "")
         print(f"room {args.room} route {k}: {len(rec['accel'])} steps ({time.perf_counter() - t0:.0f} s), goal at "
               f"{s['reached_at']}, collision steps {s['collision_steps']}, min true clearance "
-              f"{s['min_true_clearance']:.3f} m, OCR intervening {100 * s['ocr_intervening_share']:.0f}%, "
-              f"final distance {s['final_distance']:.2f} m, OCR V min {min(rec['ocr_value']):.3f}, "
-              f"scan valid share {np.mean(rec['ocr_valid_share']):.2f}", flush=True)
+              f"{s['min_true_clearance']:.3f} m, final distance {s['final_distance']:.2f} m{ocr}", flush=True)
         if out:
             folder = out / f"room{args.room}" / f"route{k}"
             folder.mkdir(parents=True, exist_ok=True)
-            (folder / f"{SOURCE}.json").write_text(json.dumps(res))
+            (folder / f"{args.method}.json").write_text(json.dumps(res))
 
 
 def cmd_fly(args: argparse.Namespace) -> None:
@@ -343,6 +370,8 @@ def ocr_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--fields", default=os.path.join(V3D, "reference"), help="folder of room<s>/field.npz")
     p.add_argument("--threshold", type=float, default=0.35, help="ocr3d_teleop.py's")
     p.add_argument("--slack-coeff", type=float, default=1e6, help="ocr3d_teleop.py's")
+    p.add_argument("--value", choices=("network", "exact"), default="network",
+                   help="exact: OCR's rule on PixelHJ's exact value (<fields>/room<s>/reference.npz), a check")
 
 
 def main() -> None:
@@ -358,7 +387,8 @@ def main() -> None:
     p.add_argument("--room", type=int, required=True)
     p.add_argument("--routes", type=int, nargs="+", default=[0])
     p.add_argument("--device", default=None)
-    p.add_argument("--out", default=None, help="write room<s>/route<k>/ocr3d.json here")
+    p.add_argument("--out", default=None, help="write room<s>/route<k>/<method>.json here")
+    p.add_argument("--method", choices=METHODS, default=SOURCE)
     ocr_args(p)
     p = sub.add_parser("fly")
     p.add_argument("--pixelhj", default="/opt/PixelHJ")

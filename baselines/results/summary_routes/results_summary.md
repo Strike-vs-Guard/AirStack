@@ -20,6 +20,9 @@ with the same pilot and dynamics; only the safety filter differs.
 5. **OCR v3D's failure is its value network, not its rule or its sensor.** Here it read a perfect scan rendered
    from the true room. With PixelHJ's exact value in place of the network, OCR's own rule enters no obstacle
    ([../summary_v3d/results_summary.md](../summary_v3d/results_summary.md)).
+6. **Faithful OCR, fully observed, does no better than no filter at 5 m/s (5/30 on AirStack).** Its single-integrator
+   model has no braking margin. At a 2 m/s cap it reaches 29/30, and so does a plain 2 m/s cap with no filter (28/30).
+   See [ocr_fully_observed.md](ocr_fully_observed.md).
 
 ## Goal routes (main result)
 

@@ -56,6 +56,12 @@ spawn), the comparison metrics, pinned versions and pitfalls.
 - Disturbance: 2 s prediction, 10 s window, 80 % coverage, 2σ, capped at [1 m/s, 2 rad/s] (the network's input range).
 - If the cloud is older than 0.5 s, the drone is commanded to stop (upstream publishes zero velocity without a scan).
 
+## Faithful OCR (single integrator, online disturbance bound): `depth/`
+
+Upstream's formulation on PixelHJ's routes, with the value from a depth-camera network or the exact clearance.
+Code and commands: [depth/README.md](depth/README.md). Fully observed results:
+[../results/summary_routes/ocr_fully_observed.md](../results/summary_routes/ocr_fully_observed.md).
+
 ## OCR v3D: OCR on PixelHJ's 3D dynamics, retrained (phase 2)
 
 The planar OCR above runs upstream's network on a model the drone does not have, at 2 m/s. OCR v3D
