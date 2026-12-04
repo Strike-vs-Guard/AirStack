@@ -6,6 +6,12 @@ as PixelHJ's own flights, and compares the trajectories. The first baseline is O
 [ocr/README.md](ocr/README.md)). An unfiltered control flight shows that the pilot script really
 does drive into obstacles.
 
+**Results:** [results/summary_routes/results_summary.md](results/summary_routes/results_summary.md) (latest,
+2026-12-04). On PixelHJ's 30 success-rate routes with the same path pilot, PixelHJ reached 30/30 goals with
+0/30 collisions; OCR v3D 5/30 (25 collisions), no filter 8/30 (22 collisions). Earlier write-ups:
+[results/summary_v3d](results/summary_v3d/results_summary.md) (OCR v3D vs no filter, key script) and
+[results/summary](results/summary/results_summary.md) (planar OCR).
+
 The sections below take you from a fresh clone to a comparison table. Allow about an hour for the
 one-time setup, most of it the Docker image pull. After that, each flight takes about 5 minutes.
 
@@ -17,13 +23,18 @@ baselines/
 ├── fly_ocr3d.sh            one OCR v3D flight (or its control): OS0 lidar, PixelHJ's dynamics and pilot
 ├── compare_flights.py      metrics + figure for any mix of PixelHJ and baseline flights in a room
 ├── plot_flights.py         per-room figures and GIF: trajectories, OCR's estimated BRT over the flight
+├── score_flights.py        reach / collision / rotor-contact rates of key-script flights (section 7)
+├── routes_summary.py       the route comparison's tables, per-route CSV and figure (section 8)
+├── success_table_host.py   PixelHJ's success_table.py on a host without jax
 ├── keys/planar_keys.json   the pilot's key script (PixelHJ's run6 without the up/down keys)
-├── results/                flight outputs (git-ignored, except results/summary: the write-up and figures)
+├── results/                flight outputs (git-ignored, except results/summary*: the write-ups and figures)
 └── ocr/
     ├── README.md           how OCR is adapted to the drone, and why
     ├── ocr_core.py         pilot, LiDAR scan, QP, network wrapper, disturbance estimator (no ROS)
     ├── ocr_teleop.py       the ROS 2 flight node run inside the robot container
     ├── ocr3d_teleop.py     OCR v3D flight node (PixelHJ's governed 3D dynamics, OCR's QP)
+    ├── ocr3d_routes.py     OCR v3D (and no filter) on PixelHJ's route flights (section 8)
+    ├── routes/fly.sh       one AirStack route session for ocr3d_routes.py (PixelHJ fly.sh MODE=routes + OCR)
     ├── retrain/            OCR v3D: labels, distance fields, scan bank, training, calibration
     ├── tests/              offline tests
     └── observation-conditioned-reachability/   upstream OCR (git submodule, pinned)
@@ -244,7 +255,7 @@ This writes, into `--out`:
 It runs on the host and needs PixelHJ importable and torch. The first results and how to read the figures are
 in `results/summary/results_summary.md`.
 
-## 5. PixelHJ flights with the same pilot (not yet run)
+## 5. PixelHJ flights with the planar pilot (not run; section 7 flies run6)
 
 PixelHJ's `fly.sh` defaults to `run6_keys` at 5 m/s. For a like-for-like comparison, fly it with
 the planar script at 2 m/s. This works without editing `fly.sh`. `fly.sh` copies
@@ -305,6 +316,128 @@ The pilot is PixelHJ's run6 key script, r/f included, at `speed_share` 1.0 (5 m/
 PX4 tracks is PixelHJ's governed reference, so the PixelHJ flights (`scripts/airstack/fly.sh`) fly the
 same pilot on the same dynamics.
 
+## 7. PixelHJ vs OCR v3D vs no filter: reach and collision rates (run6 key script)
+
+All three methods fly the same rooms, spawns and pilot (run6 at 5 m/s, r/f included) in the sim that
+PixelHJ's `fly.sh` sets up from PixelHJ `dev` `8ed23b0` on:
+
+- `pegasus_attitude.patch`: Pegasus no longer tilts the attitude it sends PX4 by about 2°. The tilt held
+  the drone at a lean, slid it about 0.9 m during take-off and offset PixelHJ's camera map by about
+  0.1 m, enough to fail its frame check.
+- `PEGASUS_TRUE_ODOMETRY=1` (`pegasus_true_odometry.patch`): PX4's EKF2 fuses only the simulator's true
+  pose and velocity, so odometry is the true state.
+
+`fly.sh` applies both patches to `simulation/isaac-sim/extensions/PegasusSimulator` (once; they show as
+local changes in the submodule). `fly_ocr3d.sh` does the same with `TRUE_STATE=1`, its default;
+`TRUE_STATE=0` is the sim of the first 18 OCR v3D / control flights (tags 1–3). The flights here
+are tagged `ts1`–`ts3`.
+
+PixelHJ is flown as the method: `MODE=net`, the 17-room network (`20261130T113510Z_seed0`, trained on
+the same rooms as OCR v3D) on the map the depth camera builds in flight. PixelHJ `dev`'s
+`DeployConfig` needs `deploy.zeta_source` and `deploy.room`, which `net_config_17room.yaml` lacks, so
+the flights use a copy with `latest.yaml`'s defaults (`zeta_source: carried`, `room: null`):
+
+```bash
+cd ~/Development/PixelHJ   # dev, 8ed23b0 or later
+aws --profile airlab s3 cp --recursive s3://dsta_osmo_dataset/PixelHJ/network/latest/latest/20261130T113510Z_seed0/ \
+  network/latest/latest/20261130T113510Z_seed0/
+{ echo "# net_config_17room.yaml + deploy.zeta_source, deploy.room (configs/latest.yaml defaults)"; \
+  sed 's/^deploy:$/deploy:\n  zeta_source: carried\n  room: null/' scripts/airstack/net_config_17room.yaml; } \
+  > scripts/airstack/net_config_17room_keys.yaml
+cd ~/Development/pixelhj_airstack
+for t in ts1 ts2 ts3; do
+  PHJ=1 bash baselines/fly_rooms.sh net $t          # PixelHJ (PixelHJ's own fly.sh)
+  OCR3D=1 bash baselines/fly_rooms.sh ocr $t        # OCR v3D
+  OCR3D=1 bash baselines/fly_rooms.sh none $t       # no filter
+done
+python3 baselines/score_flights.py --methods pixelhj ocr3d none3d --tags ts1 ts2 ts3
+```
+
+`score_flights.py` scores each flight on the true pose:
+
+- **collision**: the true clearance of the 0.1 m body sphere drops below 0 (PixelHJ deploy's rule);
+- **rotor contact**: the 0.35 m rotor disc comes within 0.1 m of a surface (the physical drone);
+- **reach**: the key script has no goal, so a flight reaches when it flies the whole script with no
+  collision and is still airborne at the end. A filter that holds the drone still also reaches, so
+  read path length and intervention with it.
+
+With no goal this test can't tell a safe filter from a frozen one (PixelHJ's median speed here is
+0.16 m/s), so the goal-route test of section 8 is the main comparison.
+
+## 8. Goal routes: PixelHJ vs OCR v3D vs no filter (Patrick's success-rate protocol)
+
+Results: [results/summary_routes/results_summary.md](results/summary_routes/results_summary.md).
+
+The test is PixelHJ's own success-rate experiment on AirStack (PixelHJ `dev` `413702e` or later; PixelHJ
+README, *Route flights*):
+- the same 30 routes (`configs/success_rate.yaml`: 10 per room, 7 m or more, 5 per room through an
+  obstacle);
+- the same pilot (`path`, through the true room);
+- the true-state sim, on floor-only scenes;
+- the same scoring (`scripts/analysis/success_table.py`).
+
+Only the filter differs:
+- **PixelHJ** is Patrick's batch, unchanged (`network_full`, the 26-room network).
+- **No filter** is deploy's `none` arm.
+- **OCR v3D** is deploy's `none` arm with its decision replaced by OCR's rule on the OCR v3D network
+  (`ocr/ocr3d_routes.py`). It reads a lidar scan rendered each step from the room's distance field
+  (`results/ocr_v3d/reference/room<seed>/field.npz`) at the drone's measured pose.
+
+The two baselines fly through `ocr3d_routes.py batch`, which is PixelHJ's batch run with `ocr/routes/fly.sh`
+in place of PixelHJ's `fly.sh`. Its sessions are PixelHJ's `fly_routes.py` with two changes, both to the
+unscored take-off:
+- the climb is 0.25 m/s, not 1 m/s;
+- it waits until the drone is airborne.
+
+After a crash, a session restarts at the next route. From a low start, `fly_routes.py`'s take-off settled
+while PX4's take-off ramp still held the drone on the floor, and the route was skipped.
+
+**Get the flight records** (deploy flight files, session logs, true poses; about 1.7 GB) from AirLab Cloud,
+with the `airlab` profile (endpoint `https://airlab-cloud.andrew.cmu.edu:8080`; see PixelHJ's README for the
+gateway setup):
+
+```bash
+cd ~/Development/pixelhj_airstack/baselines
+aws --profile airlab s3 sync s3://dsta_osmo_dataset/PixelHJ/results/baselines/20261204/routes/ results/routes/
+aws --profile airlab s3 sync s3://dsta_osmo_dataset/PixelHJ/results/baselines/20261204/keyscript/ results/   # section 7
+python3 routes_summary.py      # rebuilds results/summary_routes from results/routes/<method>/deploy
+```
+
+`routes/<method>/` (`pixelhj`, `ocr3d`, `none`) holds:
+- `plan.json`;
+- `batch_status.json`;
+- `deploy/` (`room<seed>/route<k>/<source>.json`, `success_table.py`'s input);
+- `sessions/` (each AirStack session's log, true pose and flights).
+
+**Fly them again** (about 1 h of sim for all three; scenes and networks as in PixelHJ's README):
+
+```bash
+cd ~/Development/PixelHJ
+for R in 182 39 55; do   # floor-only scenes into this repository
+  python3 scripts/airstack/export_room.py --seed $R --floor-only \
+    --out ~/Development/pixelhj_airstack/scenes/pixelhj/room_${R}_floor.usda --height 2.0
+done
+bash -c '
+SETS="--set deploy.pilot=path --set deploy.zeta_source=measured --set deploy.park_margin=0.10 --set deploy.duration_s=50.0 --set deploy.node_gap_offset=0.173 --set deploy.planning_buffer=0.15 --set deploy.argmax_steps=1000"
+python3 scripts/airstack/route_flight.py plan --config success_rate --set deploy.value_source=network_full $SETS \
+  --network network/latest/latest/20261130T183639Z_seed0 --out routes_plan/phj_full
+python3 scripts/airstack/route_flight.py plan --config success_rate --set deploy.value_source=none $SETS \
+  --network solve/latest/9d7d307c2129 --out routes_plan/none_full'
+B=~/Development/pixelhj_airstack/baselines
+python3 $B/ocr/ocr3d_routes.py plan --from routes_plan/none_full/plan.json --out routes_plan/ocr3d_full
+export AIRSTACK=~/Development/pixelhj_airstack COMPOSE_PROJECT_NAME=airstack ROUTES_TIMEOUT=7200
+python3 scripts/airstack/route_flight.py batch --plan routes_plan/phj_full/plan.json --name phj --rooms 55 182 39
+python3 $B/ocr/ocr3d_routes.py batch --plan routes_plan/ocr3d_full/plan.json --name ocr3d --rooms 55 182 39
+python3 $B/ocr/ocr3d_routes.py batch --plan routes_plan/none_full/plan.json --name none --rooms 55 182 39
+python3 $B/success_table_host.py routes_plan/phj_full/deploy routes_plan/ocr3d_full/deploy routes_plan/none_full/deploy
+```
+
+The plans are run under `bash -c` because zsh doesn't split `$SETS`. `ocr3d_routes.py check --plan
+routes_plan/ocr3d_full/plan.json --room 39 --routes 0 5` flies OCR v3D's routes on PixelHJ's analytic
+simulator in about 20 s per route, a quick test of the loop with no sim. `batch` re-plans a session that ends
+early and skips a route it can't start; check `batch_status.json` for `skipped`. To fly a skipped route
+again, clear the room's `failed` list there and rerun `batch --rooms <seed>`.
+
 ## Pinned versions
 
 | What | Version |
@@ -313,7 +446,7 @@ same pilot on the same dynamics.
 | AirStack images | `.env` `VERSION=0.18.0` |
 | OCR upstream | `albertklin/observation-conditioned-reachability` `92d1486` (submodule) |
 | OCR network | HF snapshot `results/2025-08-19_21-41` (`epoch_05000.pth`, checksums above) |
-| PixelHJ | `castacks/PixelHJ` `24938e7` (settings JSON, scenes, room geometry) |
+| PixelHJ | `castacks/PixelHJ` `24938e7` (settings JSON, scenes, room geometry); section 7: `dev` `8ed23b0`; section 8: `dev` `413702e` |
 
 ## Pitfalls
 
