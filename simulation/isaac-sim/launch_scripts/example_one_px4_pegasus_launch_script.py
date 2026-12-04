@@ -142,6 +142,19 @@ def resolve_spawn_yaw_from_env(default=0.0):
         return default
 
 
+def resolve_lidar_from_env(default_config="ouster_os1", default_min_range=0.75):
+    """ISAAC_SIM_LIDAR_CONFIG (an alias of add_rtx_lidar_subgraph, e.g. ouster_os0) and
+    ISAAC_SIM_LIDAR_MIN_RANGE (m). Unset -> the defaults."""
+    config = os.environ.get("ISAAC_SIM_LIDAR_CONFIG", "").strip() or default_config
+    raw = os.environ.get("ISAAC_SIM_LIDAR_MIN_RANGE", "").strip()
+    try:
+        min_range = float(raw) if raw else default_min_range
+    except ValueError:
+        carb.log_warn(f"ISAAC_SIM_LIDAR_MIN_RANGE='{raw}' is not a number — using {default_min_range}.")
+        min_range = default_min_range
+    return config, min_range
+
+
 # --------------------- CONFIGURATION ---------------------
 # Environment to load and the scale applied to /World/stage (0.01 converts
 # cm→m for Nucleus assets; 1.0 if already in meters), from ISAAC_SIM_SCENE /
@@ -319,15 +332,16 @@ class PegasusApp:
         )
 
         # Add an RTX OmniLidar subgraph to the drone (config + variant via alias)
+        lidar_config, lidar_min_range = resolve_lidar_from_env()
         add_rtx_lidar_subgraph(
             parent_graph_handle=graph_handle,
             drone_prim="/World/base_link",
             robot_name="robot_1",
-            lidar_config="ouster_os1",
+            lidar_config=lidar_config,
             lidar_topic_name="point_cloud_raw",
             lidar_offset=[0.0, 0.0, 0.025],  # X, Y, Z offset from drone base_link
             lidar_rotation_offset=[0.0, 0.0, 0.0],
-            min_range=0.75,
+            min_range=lidar_min_range,
         )
 
         self.play_on_start = os.environ.get("PLAY_SIM_ON_START", "true").lower() == "true"

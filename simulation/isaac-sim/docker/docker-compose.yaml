@@ -51,6 +51,8 @@ services:
       - ISAAC_SIM_SPAWN_YAW=${ISAAC_SIM_SPAWN_YAW:-}
       # "x,y,z" (m): sphere light inside a closed room (black cameras otherwise).
       - ISAAC_SIM_ROOM_LIGHT=${ISAAC_SIM_ROOM_LIGHT:-}
+      - ISAAC_SIM_LIDAR_CONFIG=${ISAAC_SIM_LIDAR_CONFIG:-}
+      - ISAAC_SIM_LIDAR_MIN_RANGE=${ISAAC_SIM_LIDAR_MIN_RANGE:-}
       - PUBLISH_TRUE_POSE=${PUBLISH_TRUE_POSE:-}
       - PEGASUS_TRUE_ODOMETRY=${PEGASUS_TRUE_ODOMETRY:-}
       # Multiplier on every rotor's thrust constant (empty = unchanged).

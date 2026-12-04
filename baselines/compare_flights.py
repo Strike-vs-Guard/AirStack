@@ -91,6 +91,29 @@ def scan_surface_error(d, room, every: int = 5) -> float:
     return float(np.median(np.abs(room.surface_distance(np.vstack(hits))))) if hits else math.nan
 
 
+def image_surface_error(d, room, every: int = 5) -> float:
+    """Frame check of an OCR v3D flight: median |surface distance| of the range images' hits (cells
+    short of max range at their centre direction, from step_sensor in the level frame of
+    step_heading) in the true room. A few cm plus the cell size when the lidar frame is right.
+    """
+    scan = json.loads(str(d["network_json"]))["scan"]
+    rows, cols, rmax, emax = scan["rows"], scan["cols"], scan["max_range"], math.radians(scan["elev_max_deg"])
+    el = emax - (np.arange(rows) + 0.5) * 2 * emax / rows
+    az = -math.pi + (np.arange(cols) + 0.5) * 2 * math.pi / cols
+    E, A = np.meshgrid(el, az, indexing="ij")
+    hits = []
+    for k in range(0, len(d["step_t"]), every):
+        img = d["step_image"][k].astype(float)
+        m = np.isfinite(img) & (img < rmax - 1e-3)
+        if not m.any():
+            continue
+        a = A[m] + float(d["step_heading"][k])
+        r = img[m]
+        hits.append(d["step_sensor"][k] + np.stack([r * np.cos(E[m]) * np.cos(a), r * np.cos(E[m]) * np.sin(a),
+                                                    r * np.sin(E[m])], 1))
+    return float(np.median(np.abs(room.surface_distance(np.vstack(hits))))) if hits else math.nan
+
+
 def flight_metrics(folder: Path, room) -> dict:
     d = np.load(folder / "flight.npz", allow_pickle=True)
     tp = np.genfromtxt(folder / "true_pose.csv", delimiter=",", names=True)
@@ -104,8 +127,10 @@ def flight_metrics(folder: Path, room) -> dict:
     dt = np.diff(t, append=t[-1])
     hit = clear < 0.0
     method = method_of(d, folder)
-    desired = d["step_desired"][:, :2]
-    v_meas = d["step_v_meas"][:, :2]
+    # 3D pilots (PixelHJ, OCR v3D and its control fly r/f too): the 3D gap; phase 1's planar flights: x, y
+    dims = 3 if (method == "pixelhj" or method.endswith("3d")) else 2
+    desired = d["step_desired"][:, :dims]
+    v_meas = d["step_v_meas"][:, :dims]
     out = dict(
         name=folder.name, method=method, duration_s=float(t_steps[-1] - t_steps[0]),
         path_m=float(np.sum(np.linalg.norm(np.diff(p[:, :2], axis=0), axis=1))),
@@ -122,9 +147,17 @@ def flight_metrics(folder: Path, room) -> dict:
         pilot_gap_mps=float(np.mean(np.linalg.norm(v_meas - desired, axis=1))),  # measured vs pilot's velocity
         step_ms_median=float(np.median(d["step_ms"])), step_ms_p90=float(np.percentile(d["step_ms"], 90)),
     )
+    if "step_v_gt_now" in d.files:  # PixelHJ's reference value at the flown reference state
+        vgt = d["step_v_gt_now"].astype(float)
+        out.update(gt_value_min=float(vgt.min()), gt_unsafe_steps=int(np.sum(vgt < 0)))
     if method == "pixelhj":
         out.update(intervention=float(np.mean(d["step_changed"])), stuck=float(np.mean(d["step_stuck"])),
-                   command_gap_mps=float(np.mean(np.linalg.norm(d["step_u"][:, :2] - desired, axis=1))))
+                   command_gap_mps=float(np.mean(np.linalg.norm(d["step_u"][:, :dims] - desired, axis=1))))
+    elif method.endswith("3d"):
+        out.update(command_gap_mps=float(np.mean(np.linalg.norm(d["step_u"][:, :3] - desired, axis=1))))
+        if method == "ocr3d":
+            out.update(intervention=float(np.mean(d["step_intervening"])), stale_steps=int(np.sum(d["step_stale"])),
+                       scan_err_m=image_surface_error(d, room))
     elif "step_u" in d.files:
         out.update(command_gap_mps=float(np.mean(np.linalg.norm(d["step_u"][:, :2] - desired, axis=1))))
         if method in ("ocr", "stub"):
@@ -140,7 +173,7 @@ TABLE = [("method", "{}"), ("name", "{}"), ("collided", "{}"), ("min_clearance_m
          ("time_in_contact_s", "{:.2f}"), ("disc_contacts", "{}"), ("time_in_disc_contact_s", "{:.2f}"),
          ("path_m", "{:.1f}"), ("pilot_gap_mps", "{:.2f}"),
          ("command_gap_mps", "{:.2f}"), ("intervention", "{:.0%}"), ("stuck", "{:.0%}"),
-         ("scan_err_m", "{:.3f}"), ("step_ms_median", "{:.1f}")]
+         ("gt_value_min", "{:.3f}"), ("gt_unsafe_steps", "{}"), ("scan_err_m", "{:.3f}"), ("step_ms_median", "{:.1f}")]
 
 
 def table(rows: list[dict]) -> str:

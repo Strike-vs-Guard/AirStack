@@ -14,6 +14,7 @@ baselines/
 ├── README.md               this guide
 ├── fly_baseline.sh         one flight: sim bring-up, take-off, filter, results copied out
 ├── fly_rooms.sh            one method in each validation room, with that room's spawn
+├── fly_ocr3d.sh            one OCR v3D flight (or its control): OS0 lidar, PixelHJ's dynamics and pilot
 ├── compare_flights.py      metrics + figure for any mix of PixelHJ and baseline flights in a room
 ├── plot_flights.py         per-room figures and GIF: trajectories, OCR's estimated BRT over the flight
 ├── keys/planar_keys.json   the pilot's key script (PixelHJ's run6 without the up/down keys)
@@ -22,6 +23,8 @@ baselines/
     ├── README.md           how OCR is adapted to the drone, and why
     ├── ocr_core.py         pilot, LiDAR scan, QP, network wrapper, disturbance estimator (no ROS)
     ├── ocr_teleop.py       the ROS 2 flight node run inside the robot container
+    ├── ocr3d_teleop.py     OCR v3D flight node (PixelHJ's governed 3D dynamics, OCR's QP)
+    ├── retrain/            OCR v3D: labels, distance fields, scan bank, training, calibration
     ├── tests/              offline tests
     └── observation-conditioned-reachability/   upstream OCR (git submodule, pinned)
 ```
@@ -260,6 +263,47 @@ AIRSTACK=~/Development/pixelhj_airstack COMPOSE_PROJECT_NAME=airstack KEYS=plana
 
 The other `MODE`/`NET_RUN`/`REFERENCE` settings are as in PixelHJ's README. `AIRSTACK` must point
 at this checkout: `fly.sh` defaults to `../AirStack`, which may be upstream AirStack.
+
+## 6. OCR v3D (phase 2): OCR retrained on PixelHJ's 3D problem
+
+Method and deviations: [ocr/README.md](ocr/README.md#ocr-v3d-ocr-on-pixelhjs-3d-dynamics-retrained-phase-2).
+On the host (needs PixelHJ importable, torch with CUDA, about 12 GB of GPU memory for training and
+about 15 GB of disk for the references):
+
+```bash
+V=baselines/results/ocr_v3d
+for s in 677 149 156 825 206 179 746 780 882 47 12 139 154 398 638 981 23 182 39 55; do
+  aws --profile airlab s3 cp --quiet s3://dsta_osmo_dataset/PixelHJ/solve/latest/9d7d307c2129/room$s/reference.npz $V/reference/room$s/reference.npz
+done
+python3 baselines/ocr/retrain/build_fields.py --reference $V/reference          # ~2 min
+python3 baselines/ocr/retrain/render_bank.py --reference $V/reference --out $V/bank   # ~2 min
+python3 baselines/ocr/retrain/train_ocr3d.py --reference $V/reference --bank $V/bank --out $V/train --head relu   # ~1.5 h
+python3 baselines/ocr/retrain/calibrate_ocr3d.py --checkpoint $V/train/best.pt --reference $V/reference --bank $V/bank --threshold 0.35
+# why the network fails: scan vs full-sphere scan vs complete map (global latent / local readout), ~30 min
+python3 baselines/ocr/retrain/observability_study.py --reference $V/reference --bank $V/bank --out $V/observability
+# OCR's rule on the exact value (a check of the filter, not a method): same dry run with --model gt
+# offline check of the loop (exact tracking, rendered clouds)
+python3 baselines/ocr/ocr3d_teleop.py --model ocr --checkpoint $V/train/best.pt --calibration $V/train/calibration.json \
+  --settings ~/Development/PixelHJ/scripts/airstack/kernel_z3hyb2_settings.json --reference $V/reference/room39/reference.npz \
+  --keys ~/Development/PixelHJ/scripts/airstack/run6_keys.json --dry-run $V/reference/room39 --dry-start -0.7 -0.5 1.7 --out /tmp/dry39.npz
+# flights: OCR v3D and the unfiltered control, per room
+ROOM=39 bash baselines/fly_ocr3d.sh ocr ocr3d_39_1
+ROOM=39 bash baselines/fly_ocr3d.sh none none3d_39_1
+python3 baselines/compare_flights.py --room 39 baselines/results/ocr3d_39_1 baselines/results/none3d_39_1
+# or all three rooms, one flight each per TAG (results/ocr3d_<room>_<TAG>, results/none3d_<room>_<TAG>)
+for i in 1 2 3; do OCR3D=1 bash baselines/fly_rooms.sh ocr $i; done
+for i in 1 2 3; do OCR3D=1 bash baselines/fly_rooms.sh none $i; done
+# figures: network BRT slices at the drone's height, network V vs PixelHJ's ground truth, GIF
+python3 baselines/plot_ocr3d.py --room 39 --ocr baselines/results/ocr3d_39_1 --ctrl baselines/results/none3d_39_1 \
+  --checkpoint $V/train/best.pt --out baselines/results/figures_v3d
+```
+
+`fly_rooms.sh`'s switch is `OCR3D`, not `V3D`: `fly_ocr3d.sh` already uses `V3D` for the results
+folder.
+
+The pilot is PixelHJ's run6 key script, r/f included, at `speed_share` 1.0 (5 m/s), and the reference
+PX4 tracks is PixelHJ's governed reference, so the PixelHJ flights (`scripts/airstack/fly.sh`) fly the
+same pilot on the same dynamics.
 
 ## Pinned versions
 
