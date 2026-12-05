@@ -1,0 +1,1776 @@
+{
+ "summary": {
+  "network_full": {
+   "flights": 30,
+   "success": 30,
+   "collision": 0,
+   "timeout": 0,
+   "collision_rate_95_upper": 0.09503385285530411,
+   "mean_speed": 1.0226976858402963,
+   "mean_goal_time": 9.356666666666664,
+   "min_true_clearance": 0.2577500146193843
+  },
+  "never_cap1": {
+   "flights": 30,
+   "success": 30,
+   "collision": 0,
+   "timeout": 0,
+   "collision_rate_95_upper": 0.09503385285530411,
+   "mean_speed": 0.9845462247536241,
+   "mean_goal_time": 7.771666666666669,
+   "min_true_clearance": 0.2787045687201549
+  },
+  "never_cap2": {
+   "flights": 30,
+   "success": 28,
+   "collision": 2,
+   "timeout": 0,
+   "collision_rate_95_upper": 0.19532604365492595,
+   "mean_speed": 1.8759292483684253,
+   "mean_goal_time": 4.117857142857143,
+   "min_true_clearance": -0.09983375816294773
+  },
+  "never_cap3": {
+   "flights": 30,
+   "success": 24,
+   "collision": 6,
+   "timeout": 0,
+   "collision_rate_95_upper": 0.35700911456165313,
+   "mean_speed": 2.585347401218482,
+   "mean_goal_time": 2.9812500000000006,
+   "min_true_clearance": -0.8269809899753836
+  },
+  "none": {
+   "flights": 30,
+   "success": 8,
+   "collision": 22,
+   "timeout": 0,
+   "collision_rate_95_upper": 0.8598149005322322,
+   "mean_speed": 3.1882124505838125,
+   "mean_goal_time": 2.10625,
+   "min_true_clearance": -2.7247780521893508
+  },
+  "ocr_exact_cap1": {
+   "flights": 30,
+   "success": 30,
+   "collision": 0,
+   "timeout": 0,
+   "collision_rate_95_upper": 0.09503385285530411,
+   "mean_speed": 0.982710613646078,
+   "mean_goal_time": 7.8100000000000005,
+   "min_true_clearance": 0.2852313495260026
+  },
+  "ocr_exact_cap2": {
+   "flights": 30,
+   "success": 29,
+   "collision": 1,
+   "timeout": 0,
+   "collision_rate_95_upper": 0.14859606865911312,
+   "mean_speed": 1.8757890006515412,
+   "mean_goal_time": 4.174137931034482,
+   "min_true_clearance": -0.09288155560933067
+  },
+  "ocr_exact_cap3": {
+   "flights": 30,
+   "success": 23,
+   "collision": 7,
+   "timeout": 0,
+   "collision_rate_95_upper": 0.3939474225223633,
+   "mean_speed": 2.5689211495345314,
+   "mean_goal_time": 3.0652173913043477,
+   "min_true_clearance": -0.7697931410158233
+  },
+  "ocr_exact": {
+   "flights": 30,
+   "success": 7,
+   "collision": 23,
+   "timeout": 0,
+   "collision_rate_95_upper": 0.8850131044302613,
+   "mean_speed": 3.086211168191043,
+   "mean_goal_time": 2.128571428571429,
+   "min_true_clearance": -2.7247780521893525
+  }
+ },
+ "routes": {
+  "39/0": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 12.4,
+    "clearance": 0.3608077651286429,
+    "speed": 0.6787577831820174
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.2,
+    "clearance": 0.2862407222274156,
+    "speed": 0.981102518044083
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.27777437170028063,
+    "speed": 1.8653965803702794
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.85,
+    "clearance": 0.3315392021078367,
+    "speed": 2.5387607130987146
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 5.8500000000000005,
+    "clearance": -1.9616430453878126,
+    "speed": 3.1027240161166474
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.4,
+    "clearance": 0.3127840988984264,
+    "speed": 0.9692072541434225
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.85,
+    "clearance": 0.30157626011963,
+    "speed": 1.8519887210324724
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.85,
+    "clearance": 0.3328293193360995,
+    "speed": 2.533826858699496
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 5.8500000000000005,
+    "clearance": -1.9670865312441301,
+    "speed": 3.1908462777543503
+   }
+  },
+  "39/1": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 5.65,
+    "clearance": 0.49900681556168325,
+    "speed": 1.4877180302995172
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.45,
+    "clearance": 0.31969853099783885,
+    "speed": 0.9833628620022276
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.85,
+    "clearance": 0.20602347132062213,
+    "speed": 1.8831436358030198
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.75,
+    "clearance": 0.10855929696646335,
+    "speed": 2.6479951450573678
+   },
+   "none": {
+    "collided": false,
+    "reached_at": 2.0,
+    "clearance": 0.038593238799396384,
+    "speed": 3.571921429511275
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.550000000000001,
+    "clearance": 0.32803943631154686,
+    "speed": 0.9751968644952878
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.95,
+    "clearance": 0.23097593652183138,
+    "speed": 1.8691993251616708
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.8000000000000003,
+    "clearance": 0.13120125178410588,
+    "speed": 2.62761899285588
+   },
+   "ocr_exact": {
+    "collided": false,
+    "reached_at": 2.0500000000000003,
+    "clearance": 0.05787153218346516,
+    "speed": 3.5403026817965233
+   }
+  },
+  "39/2": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 11.600000000000001,
+    "clearance": 0.44614546765644625,
+    "speed": 0.7840123816131374
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.5,
+    "clearance": 0.36440973985409497,
+    "speed": 0.9854540531119848
+   },
+   "never_cap2": {
+    "collided": true,
+    "reached_at": 5.4,
+    "clearance": -0.09983375816294773,
+    "speed": 1.7470729088707009
+   },
+   "never_cap3": {
+    "collided": true,
+    "reached_at": 5.4,
+    "clearance": -0.46974326169207214,
+    "speed": 2.1029489938150077
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 6.7,
+    "clearance": -1.5614381560555892,
+    "speed": 2.6423247744882032
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.5,
+    "clearance": 0.36440973985409497,
+    "speed": 0.9854540531119848
+   },
+   "ocr_exact_cap2": {
+    "collided": true,
+    "reached_at": 5.1000000000000005,
+    "clearance": -0.09288155560933067,
+    "speed": 1.7997670584811285
+   },
+   "ocr_exact_cap3": {
+    "collided": true,
+    "reached_at": 4.25,
+    "clearance": -0.4434948495746681,
+    "speed": 2.4818549155704304
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 6.75,
+    "clearance": -1.2072939872739439,
+    "speed": 2.891028193904092
+   }
+  },
+  "39/3": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 7.15,
+    "clearance": 0.4686425576929235,
+    "speed": 1.344327975750116
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 8.05,
+    "clearance": 0.31774379778118944,
+    "speed": 0.9942154775831936
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.2,
+    "clearance": 0.3175504416380319,
+    "speed": 1.9162817245849317
+   },
+   "never_cap3": {
+    "collided": true,
+    "reached_at": 4.25,
+    "clearance": -0.5444072172043949,
+    "speed": 2.427231069637709
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 10.700000000000001,
+    "clearance": -1.7603698979849942,
+    "speed": 2.3250544222706218
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 8.05,
+    "clearance": 0.3204043059931002,
+    "speed": 0.9931375755139272
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.25,
+    "clearance": 0.31832523847504657,
+    "speed": 1.911281258389324
+   },
+   "ocr_exact_cap3": {
+    "collided": true,
+    "reached_at": 4.3,
+    "clearance": -0.5377637532457701,
+    "speed": 2.430204395590949
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 11.15,
+    "clearance": -1.6592554651037745,
+    "speed": 2.4227523350159754
+   }
+  },
+  "39/4": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 9.8,
+    "clearance": 0.42032557339595167,
+    "speed": 1.2150362796743035
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 9.450000000000001,
+    "clearance": 0.3210080796249225,
+    "speed": 0.9874678528221635
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.8500000000000005,
+    "clearance": 0.31298640338719863,
+    "speed": 1.917079952418503
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 3.4000000000000004,
+    "clearance": 0.3319406986898129,
+    "speed": 2.750920238503277
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 5.7,
+    "clearance": -1.6543418805319816,
+    "speed": 3.25643377840085
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 9.5,
+    "clearance": 0.32688681760749294,
+    "speed": 0.9851662296585446
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.9,
+    "clearance": 0.31354240188477966,
+    "speed": 1.9146074460309426
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 3.4000000000000004,
+    "clearance": 0.3319820632119972,
+    "speed": 2.7500489194798847
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 7.4,
+    "clearance": -1.4445147142125658,
+    "speed": 3.065509649218236
+   }
+  },
+  "39/5": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 5.75,
+    "clearance": 0.5276073362987079,
+    "speed": 1.3595902551012309
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.300000000000001,
+    "clearance": 0.39867573761564956,
+    "speed": 0.985320765734858
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.38900244198022804,
+    "speed": 1.903582830220994
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.7,
+    "clearance": 0.3615710814036951,
+    "speed": 2.669089942836339
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 6.1000000000000005,
+    "clearance": -1.4668818066190448,
+    "speed": 3.182447466559777
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.300000000000001,
+    "clearance": 0.39867573761564956,
+    "speed": 0.985320765734858
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.38900244198022804,
+    "speed": 1.903582830220994
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.7,
+    "clearance": 0.3615710814036951,
+    "speed": 2.669089942836339
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 7.8500000000000005,
+    "clearance": -1.3906921614308971,
+    "speed": 2.7332047665633556
+   }
+  },
+  "39/6": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 7.0,
+    "clearance": 0.3842262826001086,
+    "speed": 1.2060698062030462
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.300000000000001,
+    "clearance": 0.42939151495959316,
+    "speed": 0.9851044682374426
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.4211901226517679,
+    "speed": 1.888134375248215
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.8000000000000003,
+    "clearance": 0.5198455039611792,
+    "speed": 2.645150900713926
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 3.9000000000000004,
+    "clearance": -1.7479161721946999,
+    "speed": 3.2871368381365573
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.300000000000001,
+    "clearance": 0.42939151495959316,
+    "speed": 0.9851044682374426
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.4211901226517679,
+    "speed": 1.888134375248215
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.8000000000000003,
+    "clearance": 0.5198455039611792,
+    "speed": 2.645150900713926
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 3.9000000000000004,
+    "clearance": -1.7479161721947025,
+    "speed": 3.286087071361547
+   }
+  },
+  "39/7": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 8.5,
+    "clearance": 0.3535707161649546,
+    "speed": 0.9098728884272106
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 6.95,
+    "clearance": 0.3758655689867524,
+    "speed": 0.9810064380849742
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.6,
+    "clearance": 0.36783523279715624,
+    "speed": 1.8802027468165763
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.5500000000000003,
+    "clearance": 0.36037473208449833,
+    "speed": 2.635924096597627
+   },
+   "none": {
+    "collided": false,
+    "reached_at": 1.85,
+    "clearance": 0.3198447705433659,
+    "speed": 3.6095436014081654
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 6.95,
+    "clearance": 0.3758655689867524,
+    "speed": 0.9810064380849742
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.6,
+    "clearance": 0.36783523279715624,
+    "speed": 1.8802027468165763
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.5500000000000003,
+    "clearance": 0.36037473208449833,
+    "speed": 2.635924096597627
+   },
+   "ocr_exact": {
+    "collided": false,
+    "reached_at": 1.85,
+    "clearance": 0.3198447705433659,
+    "speed": 3.6101059649443275
+   }
+  },
+  "39/8": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 10.0,
+    "clearance": 0.3831671080661453,
+    "speed": 0.9067711937735016
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.65,
+    "clearance": 0.3100708729159678,
+    "speed": 0.9857850652984362
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.0,
+    "clearance": 0.31266867216585037,
+    "speed": 1.9124964557379425
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.85,
+    "clearance": 0.32378038351902005,
+    "speed": 2.695405765897631
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 4.1000000000000005,
+    "clearance": -2.7247780521893508,
+    "speed": 3.5060136412461733
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.7,
+    "clearance": 0.31097382346282865,
+    "speed": 0.984926441761569
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.0,
+    "clearance": 0.31311751464545523,
+    "speed": 1.9079084486893627
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.85,
+    "clearance": 0.3244445770973927,
+    "speed": 2.688304780944529
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 4.1000000000000005,
+    "clearance": -2.7247780521893525,
+    "speed": 3.508975814297977
+   }
+  },
+  "39/9": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 6.5,
+    "clearance": 0.2577500146193843,
+    "speed": 1.231913649823293
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.6000000000000005,
+    "clearance": 0.3885678238243383,
+    "speed": 0.9827271800272035
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.95,
+    "clearance": 0.38870524993294664,
+    "speed": 1.8936710640061507
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.8000000000000003,
+    "clearance": 0.38240621127518737,
+    "speed": 2.669496864535634
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 5.4,
+    "clearance": -0.8612382184553885,
+    "speed": 3.0742194659379716
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.6000000000000005,
+    "clearance": 0.3885678238243383,
+    "speed": 0.9827271800272035
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.95,
+    "clearance": 0.38870524993294664,
+    "speed": 1.8936710640061507
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.8000000000000003,
+    "clearance": 0.38240621127518737,
+    "speed": 2.669496864535634
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 7.5,
+    "clearance": -0.8612382184553894,
+    "speed": 2.6780418607021224
+   }
+  },
+  "55/0": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 13.65,
+    "clearance": 0.4365045682254425,
+    "speed": 0.6924917918332704
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.6000000000000005,
+    "clearance": 0.2787045687201549,
+    "speed": 0.9803693242564248
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.0,
+    "clearance": 0.26659114787650007,
+    "speed": 1.8643765771118816
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.9000000000000004,
+    "clearance": 0.0698730580322178,
+    "speed": 2.5535233216176665
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 2.3000000000000003,
+    "clearance": -0.04281621510045577,
+    "speed": 3.2809706404591608
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.65,
+    "clearance": 0.2852313495260026,
+    "speed": 0.9792071005106119
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.0,
+    "clearance": 0.2671283272884124,
+    "speed": 1.8586997962504133
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.95,
+    "clearance": 0.07892667224325942,
+    "speed": 2.5278310354040308
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 2.35,
+    "clearance": -0.03764549982684809,
+    "speed": 3.181517474526219
+   }
+  },
+  "55/1": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 10.700000000000001,
+    "clearance": 0.4450903917774772,
+    "speed": 1.0446930437114974
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 9.9,
+    "clearance": 0.30440894899121607,
+    "speed": 0.989748235742376
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 6.4,
+    "clearance": 0.12722826515962268,
+    "speed": 1.7720288541431541
+   },
+   "never_cap3": {
+    "collided": true,
+    "reached_at": 4.8500000000000005,
+    "clearance": -0.49053027050882336,
+    "speed": 2.594285589081607
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 8.1,
+    "clearance": -1.086629863263485,
+    "speed": 2.890432870427045
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 9.9,
+    "clearance": 0.32124494943661874,
+    "speed": 0.9885857894697844
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 6.65,
+    "clearance": 0.07640194644609422,
+    "speed": 1.7473844128392988
+   },
+   "ocr_exact_cap3": {
+    "collided": true,
+    "reached_at": 5.7,
+    "clearance": -0.2013776403930856,
+    "speed": 2.371999122686833
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 8.3,
+    "clearance": -0.8679668971048521,
+    "speed": 2.7440252743659554
+   }
+  },
+  "55/2": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 10.25,
+    "clearance": 0.5237531491991035,
+    "speed": 0.8845197238986587
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.5,
+    "clearance": 0.3659043444657394,
+    "speed": 0.9866773572028902
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.9,
+    "clearance": 0.13994701957852518,
+    "speed": 1.768561654993772
+   },
+   "never_cap3": {
+    "collided": true,
+    "reached_at": 4.0,
+    "clearance": -0.3440011618513875,
+    "speed": 2.4184411035841684
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 3.75,
+    "clearance": -1.7225371803045493,
+    "speed": 3.2617660669294106
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.5,
+    "clearance": 0.3659043444657394,
+    "speed": 0.9866773572028902
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.95,
+    "clearance": 0.15025788900489076,
+    "speed": 1.757338654133718
+   },
+   "ocr_exact_cap3": {
+    "collided": true,
+    "reached_at": 4.3,
+    "clearance": -0.4353069891163063,
+    "speed": 2.362629690925402
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 6.8500000000000005,
+    "clearance": -1.1076982301835412,
+    "speed": 2.690419352264752
+   }
+  },
+  "55/3": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 8.0,
+    "clearance": 0.3800527886875015,
+    "speed": 1.120868595167241
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 8.05,
+    "clearance": 0.27894475137140995,
+    "speed": 0.9828309234183791
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.15,
+    "clearance": 0.24519387631425912,
+    "speed": 1.8913228695547268
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.95,
+    "clearance": 0.24414604604269693,
+    "speed": 2.66005106167152
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 7.050000000000001,
+    "clearance": -1.668795224094199,
+    "speed": 3.0675011265679704
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 8.35,
+    "clearance": 0.315863772250508,
+    "speed": 0.9738470492729456
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.45,
+    "clearance": 0.298671145908317,
+    "speed": 1.853045264698924
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 3.2,
+    "clearance": 0.2853664771452845,
+    "speed": 2.6086543611048545
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 10.700000000000001,
+    "clearance": -1.6695403268943534,
+    "speed": 2.368119640473184
+   }
+  },
+  "55/4": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 16.7,
+    "clearance": 0.4106212038495718,
+    "speed": 0.6161570395507914
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 8.3,
+    "clearance": 0.34576312287243616,
+    "speed": 0.9891029174252912
+   },
+   "never_cap2": {
+    "collided": true,
+    "reached_at": 5.6000000000000005,
+    "clearance": -0.02134339079291872,
+    "speed": 1.790029444939326
+   },
+   "never_cap3": {
+    "collided": true,
+    "reached_at": 4.6000000000000005,
+    "clearance": -0.6289581046531788,
+    "speed": 2.516376879447171
+   },
+   "none": {
+    "collided": true,
+    "reached_at": null,
+    "clearance": -2.0707870735137166,
+    "speed": 2.630534804461835
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 8.3,
+    "clearance": 0.34579273364110963,
+    "speed": 0.9890381814874044
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.3500000000000005,
+    "clearance": 0.33251963037711085,
+    "speed": 1.9119564091006012
+   },
+   "ocr_exact_cap3": {
+    "collided": true,
+    "reached_at": 4.6000000000000005,
+    "clearance": -0.6017977243651152,
+    "speed": 2.51595295422748
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 5.800000000000001,
+    "clearance": -1.8384099035081953,
+    "speed": 3.24835383667382
+   }
+  },
+  "55/5": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 7.15,
+    "clearance": 0.3352016228734659,
+    "speed": 1.0777827727661955
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.300000000000001,
+    "clearance": 0.3768520151213679,
+    "speed": 0.9840984833303902
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.3221968118891464,
+    "speed": 1.8902008155744985
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.7,
+    "clearance": 0.2567885239689428,
+    "speed": 2.6596048719462377
+   },
+   "none": {
+    "collided": true,
+    "reached_at": null,
+    "clearance": -1.069624147000289,
+    "speed": 2.8611258232618892
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.300000000000001,
+    "clearance": 0.3768520151213679,
+    "speed": 0.9840984833303902
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.85,
+    "clearance": 0.3238316315697456,
+    "speed": 1.886058016980615
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.75,
+    "clearance": 0.261981179372867,
+    "speed": 2.648500417503492
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 6.800000000000001,
+    "clearance": -1.1605206434324402,
+    "speed": 2.9553788546445676
+   }
+  },
+  "55/6": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 12.200000000000001,
+    "clearance": 0.40788666420623254,
+    "speed": 0.7399557397432875
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.9,
+    "clearance": 0.4004704594726466,
+    "speed": 0.9812569842560163
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.1000000000000005,
+    "clearance": 0.3855542333850942,
+    "speed": 1.8962452056626409
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.9000000000000004,
+    "clearance": 0.3877998679869684,
+    "speed": 2.6727952131818347
+   },
+   "none": {
+    "collided": false,
+    "reached_at": 2.15,
+    "clearance": 0.39359300086933013,
+    "speed": 3.634535011861428
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.9,
+    "clearance": 0.4004704594726466,
+    "speed": 0.9812569842560163
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.1000000000000005,
+    "clearance": 0.3855542333850942,
+    "speed": 1.8962452056626409
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.9000000000000004,
+    "clearance": 0.3877998679869684,
+    "speed": 2.6727952131818347
+   },
+   "ocr_exact": {
+    "collided": false,
+    "reached_at": 2.15,
+    "clearance": 0.39359300086933013,
+    "speed": 3.634535011861428
+   }
+  },
+  "55/7": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 6.5,
+    "clearance": 0.4524460096168318,
+    "speed": 1.1015569832087997
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.1000000000000005,
+    "clearance": 0.35393452152483085,
+    "speed": 0.9835684349719329
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.7,
+    "clearance": 0.3349417671436945,
+    "speed": 1.8960278059603524
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.6500000000000004,
+    "clearance": 0.2750245457981101,
+    "speed": 2.6546058136775437
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 8.3,
+    "clearance": -0.8823544679675684,
+    "speed": 2.4292676873344208
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.1000000000000005,
+    "clearance": 0.35393452152483085,
+    "speed": 0.9835684349719329
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.7,
+    "clearance": 0.33577468069139627,
+    "speed": 1.8958987809462637
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.6500000000000004,
+    "clearance": 0.27574777707916287,
+    "speed": 2.650775472432422
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 9.65,
+    "clearance": -0.8656237015517657,
+    "speed": 2.1600888223606427
+   }
+  },
+  "55/8": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 16.0,
+    "clearance": 0.4094767306309198,
+    "speed": 0.6016769465532699
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 8.3,
+    "clearance": 0.32226074249632186,
+    "speed": 0.9863356466907289
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.3,
+    "clearance": 0.27302055570662853,
+    "speed": 1.9082411212196344
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 3.0,
+    "clearance": 0.25305577344729635,
+    "speed": 2.705966932756995
+   },
+   "none": {
+    "collided": false,
+    "reached_at": 2.15,
+    "clearance": 0.2452533324637348,
+    "speed": 3.7591223174349575
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 8.450000000000001,
+    "clearance": 0.3347079151251404,
+    "speed": 0.9814085670513008
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.3,
+    "clearance": 0.28060437224537116,
+    "speed": 1.9021889574715085
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 3.0,
+    "clearance": 0.25810963535537645,
+    "speed": 2.699304798457643
+   },
+   "ocr_exact": {
+    "collided": false,
+    "reached_at": 2.2,
+    "clearance": 0.24815899795713,
+    "speed": 3.759232309037361
+   }
+  },
+  "55/9": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 9.15,
+    "clearance": 0.5586677021509665,
+    "speed": 0.9410521454520241
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.3500000000000005,
+    "clearance": 0.317099194542411,
+    "speed": 0.9815586846325082
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.85,
+    "clearance": 0.2696809920480929,
+    "speed": 1.8771380140828493
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.75,
+    "clearance": 0.2816344869645375,
+    "speed": 2.6360887697482527
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 5.3500000000000005,
+    "clearance": -0.6702319441750507,
+    "speed": 3.108830771519283
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.4,
+    "clearance": 0.32062148110187294,
+    "speed": 0.9789365401774868
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.95,
+    "clearance": 0.2843501342852477,
+    "speed": 1.872497656665643
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 5.25,
+    "clearance": 0.08026056374106724,
+    "speed": 2.305846256822013
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 5.4,
+    "clearance": -0.6171564250595182,
+    "speed": 3.0606688293626654
+   }
+  },
+  "182/0": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 10.200000000000001,
+    "clearance": 0.46686963352775435,
+    "speed": 0.9491950761690838
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.95,
+    "clearance": 0.3688133410480563,
+    "speed": 0.9857887712778782
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.15,
+    "clearance": 0.23894890890058737,
+    "speed": 1.8916502672888629
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.9000000000000004,
+    "clearance": 0.09951900760612106,
+    "speed": 2.6710207471032725
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 2.1,
+    "clearance": -0.024249064461106445,
+    "speed": 3.6718393851764
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.95,
+    "clearance": 0.3688133410480563,
+    "speed": 0.9857887712778782
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.2,
+    "clearance": 0.2625780549387098,
+    "speed": 1.882366727283484
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.95,
+    "clearance": 0.11822704858871805,
+    "speed": 2.645288016437878
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 2.1,
+    "clearance": -0.007438583973484875,
+    "speed": 3.658978130949252
+   }
+  },
+  "182/1": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 10.450000000000001,
+    "clearance": 0.3706410765182423,
+    "speed": 0.7473000489134857
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.45,
+    "clearance": 0.3043234113872,
+    "speed": 0.9766963009504144
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.9000000000000004,
+    "clearance": 0.23004453717340426,
+    "speed": 1.869688776832746
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.8000000000000003,
+    "clearance": 0.1608227158387531,
+    "speed": 2.6096622839638193
+   },
+   "none": {
+    "collided": false,
+    "reached_at": 2.0500000000000003,
+    "clearance": 0.16718063915411704,
+    "speed": 3.4865834146360086
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.550000000000001,
+    "clearance": 0.3221709143767899,
+    "speed": 0.9691747809971161
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.9000000000000004,
+    "clearance": 0.3159103181923999,
+    "speed": 1.8575089495643033
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.85,
+    "clearance": 0.22775508499262656,
+    "speed": 2.593440351687728
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 8.15,
+    "clearance": -1.0794357785021371,
+    "speed": 2.7926781588559257
+   }
+  },
+  "182/2": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 10.700000000000001,
+    "clearance": 0.46947433946362616,
+    "speed": 0.999080580092304
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 8.35,
+    "clearance": 0.5158589789554878,
+    "speed": 0.9855479145825397
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.3,
+    "clearance": 0.6067008743144376,
+    "speed": 1.9077432733650557
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 3.0,
+    "clearance": 0.6679026540715586,
+    "speed": 2.70957859640018
+   },
+   "none": {
+    "collided": false,
+    "reached_at": 2.2,
+    "clearance": 0.5617230184288795,
+    "speed": 3.7578154642811348
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 8.35,
+    "clearance": 0.5158589789554878,
+    "speed": 0.9855479145825397
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.3,
+    "clearance": 0.6067008743144376,
+    "speed": 1.9077432733650557
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 3.0,
+    "clearance": 0.6679026540715586,
+    "speed": 2.70957859640018
+   },
+   "ocr_exact": {
+    "collided": false,
+    "reached_at": 2.2,
+    "clearance": 0.5617230184288797,
+    "speed": 3.7578154642811348
+   }
+  },
+  "182/3": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 6.7,
+    "clearance": 0.28149119500333364,
+    "speed": 1.3075964518506715
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.4,
+    "clearance": 0.5196874771196948,
+    "speed": 0.9845854848187571
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.5794954268301783,
+    "speed": 1.8977856810539064
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.7,
+    "clearance": 0.6733273482360157,
+    "speed": 2.6628874958582065
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 6.4,
+    "clearance": -0.860938594652524,
+    "speed": 3.020273468434196
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.4,
+    "clearance": 0.5196874771196948,
+    "speed": 0.9845854848187571
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.5794954268301783,
+    "speed": 1.8977856810539064
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.7,
+    "clearance": 0.6733273482360157,
+    "speed": 2.6628874958582065
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 6.4,
+    "clearance": -0.8609385946525115,
+    "speed": 3.020273468434196
+   }
+  },
+  "182/4": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 7.5,
+    "clearance": 0.41528153047058736,
+    "speed": 1.3695993539036446
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 8.65,
+    "clearance": 0.3746683607379261,
+    "speed": 0.9871231956632354
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.45,
+    "clearance": 0.3783912251101118,
+    "speed": 1.9078424249103627
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 3.1,
+    "clearance": 0.3993427467064746,
+    "speed": 2.7313598634678575
+   },
+   "none": {
+    "collided": false,
+    "reached_at": 2.25,
+    "clearance": 0.39593102176480355,
+    "speed": 3.776397468400528
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 8.65,
+    "clearance": 0.3746683607379261,
+    "speed": 0.9871231956632354
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.45,
+    "clearance": 0.3783912251101118,
+    "speed": 1.9078424249103627
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 3.1,
+    "clearance": 0.3993427467064746,
+    "speed": 2.7313598634678575
+   },
+   "ocr_exact": {
+    "collided": false,
+    "reached_at": 2.25,
+    "clearance": 0.395931021764803,
+    "speed": 3.776397468400528
+   }
+  },
+  "182/5": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 7.300000000000001,
+    "clearance": 0.4266339095378028,
+    "speed": 1.1088380370232842
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.4,
+    "clearance": 0.4447639285585451,
+    "speed": 0.987350319054899
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.4608788558597082,
+    "speed": 1.914536103978624
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.8000000000000003,
+    "clearance": 0.519168408511614,
+    "speed": 2.6422347353941777
+   },
+   "none": {
+    "collided": false,
+    "reached_at": 2.2,
+    "clearance": 0.5201062003692839,
+    "speed": 3.4566454336888754
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.4,
+    "clearance": 0.4447639285585451,
+    "speed": 0.987350319054899
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.8000000000000003,
+    "clearance": 0.4608788558597082,
+    "speed": 1.914536103978624
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.8000000000000003,
+    "clearance": 0.519168408511614,
+    "speed": 2.6422347353941777
+   },
+   "ocr_exact": {
+    "collided": false,
+    "reached_at": 2.2,
+    "clearance": 0.5201062003692839,
+    "speed": 3.4566454336888754
+   }
+  },
+  "182/6": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 6.45,
+    "clearance": 0.3906105917461965,
+    "speed": 1.2340382833147747
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.550000000000001,
+    "clearance": 0.3906105917461965,
+    "speed": 0.9850447539759105
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.9000000000000004,
+    "clearance": 0.3906105917461965,
+    "speed": 1.901342804458639
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 2.75,
+    "clearance": 0.3906105917461965,
+    "speed": 2.6720485369836244
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 6.550000000000001,
+    "clearance": -0.9622703849875863,
+    "speed": 3.001685819153953
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.550000000000001,
+    "clearance": 0.3906105917461965,
+    "speed": 0.9850447539759105
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.9000000000000004,
+    "clearance": 0.3906105917461965,
+    "speed": 1.901342804458639
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 2.75,
+    "clearance": 0.3906105917461965,
+    "speed": 2.6720485369836244
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 6.550000000000001,
+    "clearance": -0.9622703849875872,
+    "speed": 3.001685819153953
+   }
+  },
+  "182/7": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 10.5,
+    "clearance": 0.41888495658597746,
+    "speed": 0.9212701510360629
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 8.1,
+    "clearance": 0.3262619839673707,
+    "speed": 0.9747373043172567
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 4.3500000000000005,
+    "clearance": 0.2678441225339878,
+    "speed": 1.8184319681749084
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 3.1500000000000004,
+    "clearance": 0.17716179120574568,
+    "speed": 2.5399763234952335
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 5.8500000000000005,
+    "clearance": -1.154591667683515,
+    "speed": 3.0254136441462056
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 8.15,
+    "clearance": 0.34435186859155054,
+    "speed": 0.9733328570424314
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 4.6000000000000005,
+    "clearance": 0.24066548135013374,
+    "speed": 1.8078658926920463
+   },
+   "ocr_exact_cap3": {
+    "collided": false,
+    "reached_at": 4.9,
+    "clearance": 0.17004621147699436,
+    "speed": 2.3087118651632936
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 9.25,
+    "clearance": -0.8663662813813677,
+    "speed": 2.452853492001175
+   }
+  },
+  "182/8": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 8.0,
+    "clearance": 0.5536343924045642,
+    "speed": 1.1546206465725333
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.5,
+    "clearance": 0.3665209537231964,
+    "speed": 0.9861162631491269
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.9000000000000004,
+    "clearance": 0.29678604824513677,
+    "speed": 1.9039786087425878
+   },
+   "never_cap3": {
+    "collided": true,
+    "reached_at": 5.25,
+    "clearance": -0.8269809899753836,
+    "speed": 2.3291425890998974
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 6.7,
+    "clearance": -1.9269757859160337,
+    "speed": 2.9906129122151675
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.5,
+    "clearance": 0.3665209537231964,
+    "speed": 0.9861162631491269
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.95,
+    "clearance": 0.30626151230517096,
+    "speed": 1.8986244589926453
+   },
+   "ocr_exact_cap3": {
+    "collided": true,
+    "reached_at": 4.3500000000000005,
+    "clearance": -0.7697931410158233,
+    "speed": 2.492939918510471
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 6.8500000000000005,
+    "clearance": -1.7182090100648995,
+    "speed": 3.0532726907758385
+   }
+  },
+  "182/9": {
+   "network_full": {
+    "collided": false,
+    "reached_at": 8.25,
+    "clearance": 0.41118718029455115,
+    "speed": 0.9445669206006372
+   },
+   "never_cap1": {
+    "collided": false,
+    "reached_at": 7.050000000000001,
+    "clearance": 0.324341324612757,
+    "speed": 0.9863027619452029
+   },
+   "never_cap2": {
+    "collided": false,
+    "reached_at": 3.7,
+    "clearance": 0.21022265017893885,
+    "speed": 1.903642904926919
+   },
+   "never_cap3": {
+    "collided": false,
+    "reached_at": 5.800000000000001,
+    "clearance": 0.03348735793434052,
+    "speed": 2.137847577381951
+   },
+   "none": {
+    "collided": true,
+    "reached_at": 6.2,
+    "clearance": -1.3201741552316464,
+    "speed": 2.977199953048272
+   },
+   "ocr_exact_cap1": {
+    "collided": false,
+    "reached_at": 7.1000000000000005,
+    "clearance": 0.337313781494205,
+    "speed": 0.9833823103204684
+   },
+   "ocr_exact_cap2": {
+    "collided": false,
+    "reached_at": 3.75,
+    "clearance": 0.24606756307887825,
+    "speed": 1.896397274420711
+   },
+   "ocr_exact_cap3": {
+    "collided": true,
+    "reached_at": 5.75,
+    "clearance": -0.010494085776525358,
+    "speed": 2.1133351155618176
+   },
+   "ocr_exact": {
+    "collided": true,
+    "reached_at": 6.0,
+    "clearance": -1.0582816954818424,
+    "speed": 2.8865408980613068
+   }
+  }
+ }
+}

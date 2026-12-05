@@ -33,9 +33,10 @@ import density_room as D  # noqa: E402
 DT = 0.05
 BLUE, ORANGE, AQUA, VIOLET = "#257de0", "#f47230", "#00b894", "#6a4ce2"
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e5e5e5"
-ARMS = ["pixelhj", "none_v1", "none_v2", "none_v3", "none_v5", "ocr_v2", "ocr_v5"]
+ARMS = ["pixelhj", "none_v1", "none_v2", "none_v3", "none_v5", "ocr_v1", "ocr_v2", "ocr_v3", "ocr_v5"]
 LABEL = {"pixelhj": "PixelHJ", "none_v1": "No filter, 1 m/s", "none_v2": "No filter, 2 m/s", "none_v3": "No filter, 3 m/s",
-         "none_v5": "No filter, 5 m/s", "ocr_v2": "OCR, 2 m/s", "ocr_v5": "OCR, 5 m/s"}
+         "none_v5": "No filter, 5 m/s", "ocr_v1": "OCR, 1 m/s", "ocr_v2": "OCR, 2 m/s", "ocr_v3": "OCR, 3 m/s",
+         "ocr_v5": "OCR, 5 m/s"}
 BANDS = ["start", "open", "sparse", "dense", "gate", "goal"]
 
 
