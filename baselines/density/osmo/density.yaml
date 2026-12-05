@@ -1,0 +1,71 @@
+workflow:
+  name: pixelhj-density
+  timeout:
+    exec_timeout: 3h
+
+  # Varying-density rooms (baselines/density): one work unit per (arm, room, route), `workers` at
+  # once, each a density_fly.py process. osmo_submit.py uploads to {{s3_root}}{{run}}/in
+  #   PixelHJ/  PixelHJ at the flown commit (utils, scripts, configs, scene_layouts) and the network run
+  #   code/     baselines/density, baselines/ocr/depth and their imports
+  # and the task writes its flights and logs to {{s3_root}}{{run}}/out_{{tag}} (`osmo_submit.py fetch`).
+  resources:
+    default:
+      cpu: {{cpu}}
+      gpu: 1
+      memory: 52Gi
+      storage: 50Gi
+      platform: {{platform}}
+
+  tasks:
+    - name: density
+      image: airlab-docker.andrew.cmu.edu/phj/pixelhj:latest
+      command: ["bash"]
+      args: ["/tmp/entry.sh"]
+      files:
+        - contents: |
+            set -euo pipefail
+            echo "[timing] job start: $(date -u +%FT%TZ)"
+            # the input may arrive as its contents or inside its last path component
+            IN=$(dirname "$(find {{input:0}} -maxdepth 3 -type d -path '*PixelHJ/utils' | head -n 1)")
+            IN=$(dirname "$IN")
+            echo "input at $IN"; ls "$IN"
+            nvidia-smi || true
+            # one thread per flight: torch's default (every host core) oversubscribes the task's CPUs
+            export OUT=/tmp/out JAX_PLATFORMS=cpu XLA_PYTHON_CLIENT_PREALLOCATE=false OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 IN
+            mkdir -p "$OUT"
+            units=""
+            for spec in {{arms}}; do
+              for room in {{rooms}}; do
+                layout=shuffled; [ "$room" = 0 ] && layout=fixed
+                for route in {{routes}}; do units="$units${spec%%:*} ${spec##*:} $layout $room $route"$'\n'; done
+              done
+            done
+            printf '%s' "$units" > "$OUT/units.txt"
+            echo "[timing] flights start: $(date -u +%FT%TZ), $(wc -l < "$OUT/units.txt") units"
+            printf '%s' "$units" | xargs -P {{workers}} -L 1 bash -c '
+              cap=""; [ "$1" != "-" ] && cap="--speed-cap $1"
+              python -u "$IN/code/baselines/density/density_fly.py" --pixelhj "$IN/PixelHJ" --arm $0 $cap --layout $2 \
+                --rooms $3 --routes 4 --only $4 --out "$OUT" > "$OUT/log_$0_$1_$2$3_r$4.txt" 2>&1 \
+                && echo "ok $0 $1 $2$3 r$4" || { echo "FAILED $0 $1 $2$3 r$4"; tail -n 5 "$OUT/log_$0_$1_$2$3_r$4.txt"; }' || true
+            echo "[timing] flights end: $(date -u +%FT%TZ), $(find "$OUT" -path '*route*' -name '*.json' | wc -l) flights"
+            mkdir -p {{output}}/{{run}}
+            cp -r "$OUT" {{output}}/{{run}}/out_{{tag}}
+            echo "[timing] job end: $(date -u +%FT%TZ)"
+          path: /tmp/entry.sh
+      inputs:
+        - url: "{{s3_root}}{{run}}/in"
+      outputs:
+        - url: "{{s3_root}}"
+
+default-values:
+  s3_root: s3://dsta_osmo_dataset/ajong/density/
+  run: density_test
+  tag: all
+  # Arms as <arm>:<speed cap> ("-" for none, e.g. pixelhj:-), space-separated.
+  arms: "none:1 none:3"
+  # Room seeds (0 is the fixed layout, the rest shuffled) and route indices.
+  rooms: "0 1 2 3 4"
+  routes: "0 1 2 3"
+  workers: 8
+  cpu: 10
+  platform: default
