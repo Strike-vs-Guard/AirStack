@@ -21,3 +21,7 @@
 [submodule "baselines/ocr/observation-conditioned-reachability"]
 	path = baselines/ocr/observation-conditioned-reachability
 	url = https://github.com/albertklin/observation-conditioned-reachability.git
+[submodule "baselines/deepreach/deepreach"]
+	path = baselines/deepreach/deepreach
+	url = https://github.com/smlbansal/deepreach.git
+	branch = public_release

@@ -1,0 +1,98 @@
+{
+ "slices": {
+  "ours": {
+   "1.0": {
+    "brt_m3": 352.94029805325835,
+    "brt_share": 0.6893365196352702,
+    "growth_m3": 174.01932723916747,
+    "iou_vs_ours": 1.0,
+    "missed_m3": 0.0,
+    "missed_share_of_ours": 0.0,
+    "extra_m3": 0.0
+   },
+   "2.0": {
+    "brt_m3": 446.66704015377826,
+    "brt_share": 0.8723965628003482,
+    "growth_m3": 267.7460693396874,
+    "iou_vs_ours": 1.0,
+    "missed_m3": 0.0,
+    "missed_share_of_ours": 0.0,
+    "extra_m3": 0.0
+   },
+   "3.0": {
+    "brt_m3": 495.44080448932147,
+    "brt_share": 0.967657821268206,
+    "growth_m3": 316.5198336752306,
+    "iou_vs_ours": 1.0,
+    "missed_m3": 0.0,
+    "missed_share_of_ours": 0.0,
+    "extra_m3": 0.0
+   }
+  },
+  "oftda_d0": {
+   "1.0": {
+    "brt_m3": 181.92271069213888,
+    "brt_share": 0.35531779432058375,
+    "growth_m3": 3.0017398780479914,
+    "iou_vs_ours": 0.5154489631690823,
+    "missed_m3": 171.01758736111947,
+    "missed_share_of_ours": 0.4845510368309177,
+    "extra_m3": 0.0
+   },
+   "2.0": {
+    "brt_m3": 184.516154076373,
+    "brt_share": 0.360383113430416,
+    "growth_m3": 5.595183262282123,
+    "iou_vs_ours": 0.41309552191907395,
+    "missed_m3": 262.1508860774053,
+    "missed_share_of_ours": 0.586904478080926,
+    "extra_m3": 0.0
+   },
+   "3.0": {
+    "brt_m3": 185.39556190920285,
+    "brt_share": 0.3621007068539118,
+    "growth_m3": 6.474591095111975,
+    "iou_vs_ours": 0.3742032554228157,
+    "missed_m3": 310.0452425801186,
+    "missed_share_of_ours": 0.6257967445771843,
+    "extra_m3": 0.0
+   }
+  },
+  "oftda_d1": {
+   "1.0": {
+    "brt_m3": 382.56412256926865,
+    "brt_share": 0.7471955518931028,
+    "growth_m3": 203.64315175517777,
+    "iou_vs_ours": 0.8285234991444598,
+    "missed_m3": 19.675400721878063,
+    "missed_share_of_ours": 0.055747107458126145,
+    "extra_m3": 49.299225237888365
+   },
+   "2.0": {
+    "brt_m3": 258.3948773159536,
+    "brt_share": 0.5046774947577218,
+    "growth_m3": 79.47390650186269,
+    "iou_vs_ours": 0.5784955102731411,
+    "missed_m3": 188.27216283782474,
+    "missed_share_of_ours": 0.42150448972685894,
+    "extra_m3": 0.0
+   },
+   "3.0": {
+    "brt_m3": 247.05876072088125,
+    "brt_share": 0.4825366420329712,
+    "growth_m3": 68.13778990679036,
+    "iou_vs_ours": 0.49866453970326186,
+    "missed_m3": 248.38204376844024,
+    "missed_share_of_ours": 0.5013354602967381,
+    "extra_m3": 0.0
+   }
+  }
+ },
+ "full_state_deepreach": null,
+ "compute": {
+  "ours": "306 s grid solve (41^3 x 11^3 x 3 = 275M nodes, 4 s horizon) + 0.6 s braking floor, one solve gives every velocity (OSMO cluster GPU)",
+  "oftda_d0": "per v_max: 3.2 s, 2.9 s, 3.3 s (41^3 x 60 = 4.1M nodes, RTX 5090); one solve per v_max",
+  "oftda_d1": "per v_max: 2.9 s, 3.3 s, 3.8 s (same grid)"
+ },
+ "failure_m3": 178.92097081409088
+}

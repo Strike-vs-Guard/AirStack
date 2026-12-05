@@ -2,4 +2,5 @@ results/*
 !results/summary/
 !results/summary_v3d/
 !results/summary_routes/
+!results/summary_brt/
 !results/summary_cvar/

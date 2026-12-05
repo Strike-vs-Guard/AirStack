@@ -1,0 +1,101 @@
+{
+ "1.0": {
+  "starts": 346347,
+  "instant_ours_safe": {
+   "positions": 160915,
+   "collided": 0,
+   "rate": 0.0
+  },
+  "instant_oftda_safe_ours_unsafe": {
+   "positions": 180056,
+   "collided": 14255,
+   "rate": 0.07916981383569556
+  },
+  "instant_oftda_safe": {
+   "positions": 340971,
+   "collided": 14255,
+   "rate": 0.041807074501937116
+  },
+  "brake_ours_safe": {
+   "positions": 160915,
+   "collided": 0,
+   "rate": 0.0
+  },
+  "brake_oftda_safe_ours_unsafe": {
+   "positions": 180056,
+   "collided": 1353,
+   "rate": 0.007514328875460967
+  },
+  "brake_oftda_safe": {
+   "positions": 340971,
+   "collided": 1353,
+   "rate": 0.0039680793967815445
+  }
+ },
+ "2.0": {
+  "starts": 346347,
+  "instant_ours_safe": {
+   "positions": 67046,
+   "collided": 0,
+   "rate": 0.0
+  },
+  "instant_oftda_safe_ours_unsafe": {
+   "positions": 273182,
+   "collided": 52542,
+   "rate": 0.19233331625070466
+  },
+  "instant_oftda_safe": {
+   "positions": 340228,
+   "collided": 52542,
+   "rate": 0.15443173401366142
+  },
+  "brake_ours_safe": {
+   "positions": 67046,
+   "collided": 0,
+   "rate": 0.0
+  },
+  "brake_oftda_safe_ours_unsafe": {
+   "positions": 273182,
+   "collided": 34510,
+   "rate": 0.12632603905088916
+  },
+  "brake_oftda_safe": {
+   "positions": 340228,
+   "collided": 34510,
+   "rate": 0.10143198090692124
+  }
+ },
+ "3.0": {
+  "starts": 346347,
+  "instant_ours_safe": {
+   "positions": 16983,
+   "collided": 0,
+   "rate": 0.0
+  },
+  "instant_oftda_safe_ours_unsafe": {
+   "positions": 321825,
+   "collided": 89749,
+   "rate": 0.2788751650741863
+  },
+  "instant_oftda_safe": {
+   "positions": 338808,
+   "collided": 89749,
+   "rate": 0.26489634247125216
+  },
+  "brake_ours_safe": {
+   "positions": 16983,
+   "collided": 0,
+   "rate": 0.0
+  },
+  "brake_oftda_safe_ours_unsafe": {
+   "positions": 321825,
+   "collided": 78290,
+   "rate": 0.2432688572982211
+  },
+  "brake_oftda_safe": {
+   "positions": 338808,
+   "collided": 78290,
+   "rate": 0.2310748270406838
+  }
+ }
+}

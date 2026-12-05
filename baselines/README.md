@@ -12,6 +12,11 @@ does drive into obstacles.
 [results/summary_v3d](results/summary_v3d/results_summary.md) (OCR v3D vs no filter, key script) and
 [results/summary](results/summary/results_summary.md) (planar OCR).
 
+**BRT comparison:** [results/summary_brt/results_summary.md](results/summary_brt/results_summary.md). In room 182,
+OFTDA's BRT (OCR's model, solved exactly) is the failure set plus a few centimetres at every speed. It calls safe
+49–63 % of PixelHJ's BRT, and stopping from those positions on PixelHJ's PX4 drone model collides up to 27 % of
+the time.
+
 The sections below take you from a fresh clone to a comparison table. Allow about an hour for the
 one-time setup, most of it the Docker image pull. After that, each flight takes about 5 minutes.
 
@@ -27,6 +32,8 @@ baselines/
 ├── routes_summary.py       the route comparison's tables, per-route CSV and figure (section 8)
 ├── success_table_host.py   PixelHJ's success_table.py on a host without jax
 ├── keys/planar_keys.json   the pilot's key script (PixelHJ's run6 without the up/down keys)
+├── brt/                    BRT comparison in one room: PixelHJ vs OFTDA (section 9)
+├── deepreach/deepreach/    upstream DeepReach (git submodule, pinned; not in the results)
 ├── results/                flight outputs (git-ignored, except results/summary*: the write-ups and figures)
 └── ocr/
     ├── README.md           how OCR is adapted to the drone, and why
@@ -437,6 +444,17 @@ routes_plan/ocr3d_full/plan.json --room 39 --routes 0 5` flies OCR v3D's routes 
 simulator in about 20 s per route, a quick test of the loop with no sim. `batch` re-plans a session that ends
 early and skips a route it can't start; check `batch_status.json` for `skipped`. To fly a skipped route
 again, clear the room's `failed` list there and rerun `batch --rooms <seed>`.
+
+## 9. BRTs in one room: PixelHJ's governed reference vs OFTDA
+
+Results: [results/summary_brt/results_summary.md](results/summary_brt/results_summary.md). Method, choices and
+commands: [brt/README.md](brt/README.md).
+
+PixelHJ's reference solve of room 182 (section 6, `results/ocr_v3d/reference/room182/reference.npz`) is compared
+with OFTDA's model solved on the same position nodes, failure set and horizon (`brt/oftda_room.py`, about 3 s per
+speed in PixelHJ's image). Each is sliced with the drone moving along +x at 1, 2 and 3 m/s (`brt/brt_compare.py`).
+The slices are then checked with stopping rollouts on PixelHJ's PX4 drone model (`brt/stop_check.py`, about 1 h on
+the CPU).
 
 ## Pinned versions
 
