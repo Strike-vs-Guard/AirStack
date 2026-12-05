@@ -65,7 +65,15 @@ Figures, from [density_report.py](../density_report.py):
 - [tradeoff.png](tradeoff.png): share of flights with a collision against mean time to goal.
 
 Data: [tables.md](tables.md), [per_route.csv](per_route.csv), [summary.json](summary.json). Raw flights:
-`baselines/results/density/full/<room>/route<k>/<arm>.json`.
+`baselines/results/density/full/<room>/route<k>/<arm>.json` (263 MB, ignored by git), with `<room>/room.json`
+for each room's pillars, bands and routes. They are backed up on S3 at
+`s3://dsta_osmo_dataset/ajong/density/results/full/` (145 files). To restore them and rebuild the summary:
+
+```bash
+osmo data download s3://dsta_osmo_dataset/ajong/density/results/full baselines/results/density/full
+python3 baselines/density/density_report.py --results baselines/results/density/full \
+    --summary baselines/density/summary --room fixed0
+```
 
 ## Findings
 
