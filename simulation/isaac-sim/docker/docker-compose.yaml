@@ -55,6 +55,10 @@ services:
       - ISAAC_SIM_LIDAR_MIN_RANGE=${ISAAC_SIM_LIDAR_MIN_RANGE:-}
       - PUBLISH_TRUE_POSE=${PUBLISH_TRUE_POSE:-}
       - PEGASUS_TRUE_ODOMETRY=${PEGASUS_TRUE_ODOMETRY:-}
+      - PEGASUS_ODOM_NOISE_P=${PEGASUS_ODOM_NOISE_P:-}
+      - PEGASUS_ODOM_NOISE_V=${PEGASUS_ODOM_NOISE_V:-}
+      - PEGASUS_ODOM_NOISE_TAU=${PEGASUS_ODOM_NOISE_TAU:-}
+      - PEGASUS_ODOM_NOISE_SEED=${PEGASUS_ODOM_NOISE_SEED:-}
       # Multiplier on every rotor's thrust constant (empty = unchanged).
       - ISAAC_SIM_THRUST_SCALE=${ISAAC_SIM_THRUST_SCALE:-}
       # Pegasus physics tuning — read by pegasus/simulator/params.py
