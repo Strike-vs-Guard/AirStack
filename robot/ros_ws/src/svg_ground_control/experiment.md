@@ -383,7 +383,10 @@ waypoints are moved at random on every lap and every run, and never yields
 along its own lane straight across the beat and leaves each end at the moment
 that puts it on the helicopter's flank. Nothing in their path avoids it — the
 **CBF alone** turns them behind the helicopter, and they carry on to the far
-end. A forest stands around the flight volume (visual only). Scenario
+end. Everything flies at **12 m, above a forest** whose tallest tree is 8.5 m,
+and a protected **AGL floor at 10 m** keeps every dodge above the canopy; the
+drones climb out of a small clearing and return over it to land. (The forest
+is visual only.) Scenario
 `patrol` ([scenarios.py](svg_ground_control/scenarios.py) `PatrolScenario`),
 config [patrol_helicopter.yaml](config/patrol_helicopter.yaml).
 
@@ -400,7 +403,8 @@ cd ~/AirStack && ./airstack.sh up && ./airstack.sh status
 # ISAAC_SIM_HEADLESS=false opens the viewport: forest, two quadrotors, one helicopter.
 # =true runs the identical sim with no window (watch in Foxglove / RViz instead).
 NUM_ROBOTS=3 SVG_DOMAIN_ID=1 PLAY_SIM_ON_START=true ISAAC_SIM_HEADLESS=false \
-SVG_SCENERY=forest SVG_HELICOPTER_DRONES=drone_3 \
+SVG_SCENERY=forest SVG_FOREST_CLEAR=-3.6,-1.8,2.8,1.8 SVG_FOREST_COUNT=220 \
+SVG_HELICOPTER_DRONES=drone_3 SVG_DRONE_COLOURS=drone_1=2a78d6,drone_2=1baf7a \
 PYTHONPATH="$ISAAC_SIM_PYTHONPATH" \
 /isaac-sim/python.sh /isaac-sim/AirStack/simulation/isaac-sim/launch_scripts/svg_multi_drone_single_domain.py \
   --ext-folder ~/.local/share/ov/data/documents/Kit/shared/exts
@@ -427,6 +431,7 @@ cd ~/AirStack/robot/ros_ws && sws
 ros2 service call /swarm_commander/takeoff std_srvs/srv/Trigger   # all three climb to 1.5 m and hold
 ros2 service call /swarm_commander/start   std_srvs/srv/Trigger   # helicopter patrols, avoiders cross
 # ... let it run a minute or two (pane 3 logs every "patrol: drone_1 leaves for ... (intercept)") ...
+ros2 topic pub --once /svg/patrol_command std_msgs/msg/String "{data: home}"     # everyone back over its takeoff point (the clearing)
 ros2 service call /swarm_commander/land    std_srvs/srv/Trigger   # then Ctrl-C PANE 3: closes the bag
 # optional, while flying:
 ros2 topic pub --once /svg/patrol_command std_msgs/msg/String "{data: reseed}"   # a new random beat from the next waypoints on
@@ -454,6 +459,96 @@ python3 src/svg_ground_control/scripts/patrol_runs.py --runs 8 --duration 75
 #   SIM ONLY: it takes off on its own, so it refuses unless every drone's mode is "sim".
 ```
 
+**A video per run** — the Isaac view full screen, the trajectory dashboard
+(the `plot_patrol.py` figure, growing in real time) laid over it. The Isaac
+launcher saves viewport frames on demand, stamped with the wall clock like
+the bag, and `scripts/make_patrol_video.py` puts the two together. Works
+headless.
+
+```bash
+# PANE 1 — Isaac, as above plus four variables (1080p, the video camera, the frame control directory):
+NUM_ROBOTS=3 SVG_DOMAIN_ID=1 PLAY_SIM_ON_START=true ISAAC_SIM_HEADLESS=true \
+SVG_SCENERY=forest SVG_FOREST_CLEAR=-3.6,-1.8,2.8,1.8 SVG_FOREST_COUNT=220 \
+SVG_HELICOPTER_DRONES=drone_3 SVG_DRONE_COLOURS=drone_1=2a78d6,drone_2=1baf7a \
+SVG_VIEWPORT=1920x1080 SVG_CAMERA=-13,-9,17,2.9,-3.0,12,14 SVG_VIDEO_FPS=30 \
+SVG_VIDEO_DIR=/isaac-sim/AirStack/robot/ros_ws/bags/_isaac_frames \
+PYTHONPATH="$ISAAC_SIM_PYTHONPATH" \
+/isaac-sim/python.sh /isaac-sim/AirStack/simulation/isaac-sim/launch_scripts/svg_multi_drone_single_domain.py \
+  --ext-folder ~/.local/share/ov/data/documents/Kit/shared/exts
+```
+```bash
+# robot container (interfaces up, NO commander of your own): one video per seed
+cd ~/AirStack/robot/ros_ws && sws
+python3 src/svg_ground_control/scripts/patrol_runs.py --runs 8 --duration 75 --seed 101 --video
+#   -> bags/patrol_<stamp>/patrol_video.mp4 for each run (H.264 1080p, real time, takeoff to
+#      touchdown), plus the figures
+```
+```bash
+# ...or by hand, around a flight of your own (panes 3/4): film from before ~/start to after ~/land
+echo myrun > ~/AirStack/robot/ros_ws/bags/_isaac_frames/record      # Isaac starts saving frames
+#   ros2 service call /swarm_commander/takeoff ... start ... fly ... land, Ctrl-C the commander
+rm ~/AirStack/robot/ros_ws/bags/_isaac_frames/record                # stop
+python3 src/svg_ground_control/scripts/make_patrol_video.py \
+  $(ls -d bags/patrol_2* | tail -1) bags/_isaac_frames/myrun        # -> <bag>/patrol_video.mp4
+# move the camera while the sim runs (ex,ey,ez, tx,ty,tz [, focal_mm]):
+echo "2.8,-10.5,9.5,2.8,0.8,0.8" > ~/AirStack/robot/ros_ws/bags/_isaac_frames/camera   # e.g. the steep top-down view
+```
+
+The frames go through the bind-mounted repo (`robot/ros_ws/bags/_isaac_frames`
+is the same directory in both containers); a run is ~2500 JPEGs / 0.7 GB,
+deleted once its video is written (`--keep-frames` to keep them). The camera
+above stands in the south-west, 17 m up and ~17 m out, above the canopy: a
+shallow (~15°) look across the flight volume, so a drone's **height** reads
+against the treetops (a steep top-down view hides it), wide enough that a
+3 m dodge stays in frame, with the arena in the left two thirds, where the
+dashboard does not cover it. In Isaac the forest carries on to the horizon
+(`SVG_FOREST_BACKDROP`, 90 m, that viewport only), and `SVG_DRONE_COLOURS`
+paints the two avoiders in their plot colours (blue, green) so they can be
+seen against the canopy — a black quadrotor a few pixels wide cannot.
+
+**AGL floor.** The sim config sets the geofence's lower z to **10 m**
+(`fence_min: [..., 10.0]`), 1.5 m over the tallest tree: `keep_in` clips every
+flying drone's downward command so it cannot descend below that height above
+the ground and pushes it back up if it is under — avoiding the helicopter, a
+drone may sidestep or climb, never dive into the trees (takeoff and landing
+pass through it; the fence only watches `ACTIVE` drones). The film says so: a
+caption on the picture ("AGL floor protected at 10.0 m — 1.5 m above the
+tallest tree", with the lowest altitude flown so far) and the floor and the
+treetop height drawn in the dashboard's altitude panel. All of it is read
+from the bag (the fence marker, the forest markers), so a run recorded
+without a floor (`fence_min` z = 0) gets no such note. `plot_patrol.py` draws
+the same lines. `patrol_runs.py` sends `home` before `~/land`, so the landing
+comes down into the clearing the takeoff left from (`--no-home` to skip).
+
+**Complex trajectories** ([patrol_helicopter_complex.yaml](config/patrol_helicopter_complex.yaml)).
+The same demo with harder geometry, everything else unchanged (speeds, CBF,
+floor, forest, Isaac command): the helicopter flies a **3-D figure-eight**
+(two lobes, crossing itself at the centre 1.6 m apart in height, 11.2–12.8 m),
+and each avoider a **triangular circuit** of three waypoints round one lobe,
+one corner at another height (`patrol_avoider_route_points: 3`,
+`patrol_avoider_route_mode: loop`; `shuttle` would fly A, B, C and back).
+Two timing rules make that work: `patrol_intercept_miss_z_m: 0.8` judges
+the timed meeting horizontally within a height window (in 3-D a near-miss
+almost never lines up — first flight: every departure a timeout), and
+`patrol_intercept_min_crossing_deg: 40` only lets an avoider leave where its
+leg really crosses the helicopter's path. Without the second, the two sides
+of each circuit that run along the figure-eight were timed "just behind" the
+helicopter and the avoider tailgated it, pressing on the keep-out from the
+rear: 0.81–1.05 m on every such leg, whatever the CBF gain. Measured over 8
+runs (seeds 101–108): 126 legs, 55 passes, closest 1.06 m, widest sidestep
+1.0 m, altitude 10.68–13.33 m. Five of the 55 passes were 1–4 cm inside the
+1.10 m keep-out, all with the helicopter 0.7–1.0 m straight above or below
+the avoider: the sim drones dodge slower vertically than sideways
+(`cbf_alpha` is 1.4 here for that reason; the level demo had none in 107).
+
+```bash
+cd ~/AirStack/robot/ros_ws && sws
+python3 src/svg_ground_control/scripts/patrol_runs.py --runs 8 --duration 75 --seed 101 --video \
+  --prefix patrol_complex \
+  --config $(ros2 pkg prefix svg_ground_control)/share/svg_ground_control/config/patrol_helicopter_complex.yaml
+python3 src/svg_ground_control/scripts/plot_patrol.py --each bags/patrol_complex_2*
+```
+
 **Watch it.** Foxglove: connect to `ws://localhost:8765` with the
 [svg_basestation.json](foxglove/svg_basestation.json) layout
 ([F1](#f1-studio-on-the-host-default)) — the 3D panel shows the helicopter
@@ -470,12 +565,228 @@ to move it; `SVG_SCREENSHOT_DIR=/tmp/shots` saves a frame every 10 s).
 |---|---|---|
 | `patrol_waypoints` / `patrol_jitter_m` | racetrack 2.1 × 6 m / ±0.45, ±0.5, ±0.05 m | the beat, and how far each waypoint moves per lap |
 | `scenario_seed` | `-1` | new patrol every launch; the seed is logged and in `/svg/commander_status` |
-| `patrol_intruder_speed_mps` / `scenario_speed_mps` | 1.0 / 1.2 | helicopter / avoiders (the latter live via `ros2 param set`) |
-| `patrol_avoider_routes` | two lanes across the beat, 2.7 m apart, all at 1.5 m | one altitude ⇒ the dodge is a **sidestep**; different altitudes ⇒ the avoiders duck under / over the helicopter (first flights: down to 0.35 m) |
-| `patrol_intercept_behind_s` | 1.0 | where the avoider is aimed: 0 = dead on (it then arrives in front of an obstacle that never yields and is pushed along ahead of it for 3–4 m), 1 s = the flank (a short dodge behind the helicopter) |
-| `cbf_alpha` | 1.0 | sim drones follow a velocity command ~0.6 s late; 1.0 keeps them outside the 1.1 m keep-out, 1.5 lets them dip to ~0.95 m |
+| `patrol_intruder_speed_mps` / `scenario_speed_mps` | 1.8 / 2.4 | helicopter / avoiders (the latter live via `ros2 param set`) |
+| `patrol_avoider_routes` | two lanes across the beat, 2.7 m apart, all at 12 m | one altitude ⇒ the dodge is a **sidestep**; different altitudes ⇒ the avoiders duck under / over the helicopter (first flights: down to 0.35 m) |
+| `patrol_intercept_behind_s` | 0.6 (≈ 1 m at 1.8 m/s) | where the avoider is aimed: 0 = dead on (it then arrives in front of an obstacle that never yields and is pushed along ahead of it for 3–4 m), 1 s = the flank (a short dodge behind the helicopter) |
+| `cbf_alpha` + `sim_velocity_lead_s` | 1.7 + 0.8 s | a sim drone follows a bare velocity command ~0.6 s late. Without the lead the filter has to act early (alpha 1.0) to hold the keep-out at these speeds, and the avoiders are then carried 3–5 m off their lanes, across each other's — tangled trajectories. The **lead** (`sent = v + lead · dv/dt`, capped at `sim_velocity_lead_max_mps`) cancels most of the lag, so a sharper filter can be used. Measured (closest pass / passes inside 1.1 m / widest sidestep): lead 0, alpha 1.0 → 1.36 m / 0 / 3.3–4.8 m; lead 0, alpha 1.5 → 0.89 m / 3; lead 0.6, alpha 2.0 → 1.01 m / 2 / 2.4 m; lead 0.6, alpha 2.5 → 0.93 m / 5; **lead 0.8, alpha 1.7 → 1.27 m / 0 / 1.5 m**. Sim only — real drones fly the trajectory output with its own feedforward |
 | `velocity_heading_kp` + `sim_velocity_command_frame: body` | 1.5 | the helicopter's nose follows its path. The sim interface flies velocity in the drone's **yaw frame**, so a yawing sim drone needs `body` (the commander refuses `velocity_heading_kp > 0` without it) |
 | `helicopter_drones` | `drone_3` | marker mesh only |
+| `fence_min` z | 10.0 | the protected **AGL floor**, 1.5 m over the tallest tree: no flying drone is let below it, whatever the CBF's push (0.0 = no floor above the ground) |
+| `forest_scenery` block | clearing −3.6…2.8 × −1.8…1.8 (+1.2 m), 220 trees | trees everywhere except the takeoff / landing clearing; Isaac needs the same numbers (`SVG_FOREST_CLEAR`, `SVG_FOREST_COUNT`) |
+
+### A8. ADS-B replay — a real helicopter track, drones 5× slower, well clear (`adsb_replay.yaml`)
+
+**The demo.** `drone_3`, drawn as a **helicopter**, replays a **real helicopter
+trajectory recorded over ADS-B** — pattern work and low loops around three US
+airports — over the **aerial photograph of that airport**. `drone_1` and
+`drone_2` are repeatedly **shot across its path**: a straight lane through a
+point the helicopter is about to cross, from a randomly drawn direction (50–130°
+to its heading, either side), timed to arrive there with it; the crossing
+points are spread **evenly along the whole recording** (`adsb_shot_spread`).
+They fly at **one fifth of the helicopter's speed**, stay **below 400 ft AGL**, and must remain
+**well clear** of it: **1000 ft horizontally or 500 ft vertically**. Nothing in
+their plan avoids the helicopter — that is the CBF's work alone. Scenario
+`adsb_replay` ([adsb_replay.py](svg_ground_control/adsb_replay.py)), filter
+[wellclear.py](svg_ground_control/wellclear.py), config
+[adsb_replay.yaml](config/adsb_replay.yaml).
+
+**Scale.** A track is stored in real units and flown **1:50 in space and 5× in
+time** (`adsb_scale`, `adsb_time_scale`), so speeds are 1:10. The commander works
+in simulated metres; every caption, plot and video converts back, so they carry
+the helicopter's **actual** speed and height.
+
+| Real | Simulated | Parameter |
+|---|---|---|
+| 1000 ft horizontal | 6.10 m | `cbf_intruder_radius_m` |
+| 500 ft vertical | 3.05 m | `cbf_intruder_half_height_m` |
+| 400 ft AGL drone ceiling | 2.44 m | `fence_ceiling_m` (helicopter exempt) |
+| 60 ft AGL floor | 0.37 m | `fence_min` z |
+| helicopter 56–74 kt (median) | 2.9–3.8 m/s | from the track |
+| drones 11–15 kt (1/5) | 0.58–0.77 m/s | `adsb_speed_ratio: 5` |
+| 10 min of track | 2 min | `adsb_time_scale: 5` |
+
+**The tracks** ([tracks/](tracks/); each file carries the aircraft, time,
+source URL, airport and geoid height it was made with):
+
+| `adsb_track:=` | What | Where | Speed / height |
+|---|---|---|---|
+| `kcpm_r22_pattern` | Robinson R22 flying the traffic pattern with two touch-and-goes | Compton/Woodley Airport (KCPM), Los Angeles | 0–86 kt (median 56), 0–1200 ft AGL |
+| `ktts_ec35_loops` | Airbus EC135 flying low loops beside the runway | Launch and Landing Facility (KTTS), Kennedy Space Center | 28–82 kt (median 55), 530–630 ft AGL |
+| `kcdc_r44_circuits` | Robinson R44 training circuits, one low approach and one landing | Cedar City Regional Airport (KCDC), Utah | 4–89 kt (median 74), 0–1100 ft AGL |
+
+All three are 10 minutes of **ADS-B Exchange** data from 2024-06-01 (their
+public historical sample archive, `samples.adsbexchange.com`). Height above
+ground is the reported geometric altitude minus the airport's elevation
+(corrected by the NOAA GEOID18 geoid height); the ground is taken as flat. The
+photographs are **USGS NAIP** orthoimagery (public domain). A touchdown is
+replayed as an 80 ft low pass (`adsb_min_height_m`), because a simulated
+drone that sits down is disarmed by PX4.
+
+**Staying well clear** ([wellclear.py](svg_ground_control/wellclear.py)). A
+drone paired with the helicopter does not get the usual sphere but the flat
+**cylinder** (smoothed, and inflated ×1.12 so it contains the real one). Two
+things make it work against an intruder five times faster:
+
+- **Look-ahead.** A drone at 11 kt needs about a minute to move 1000 ft. The
+  keep-out therefore reaches ahead of the helicopter along its path and tapers
+  to a point (`cbf_intruder_lookahead_s: -0.8` = far enough that a drone has
+  to leave it at only 0.8 of its speed cap: ~15 s simulated, 73 s real, 1.1 nm
+  of path). Its flanks push a drone out **sideways**, or hold it short of the
+  path until the helicopter has passed, instead of making it run ahead.
+- **Height only where there is room.** Getting clear vertically needs 500 ft;
+  a drone under a 400 ft ceiling can only do that under a helicopter above
+  ~620 ft. Below that the vertical term is faded out of the barrier, so the
+  drones are not sent diving at a floor they cannot go through.
+
+`cbf_intruder_prediction` chooses what the look-ahead follows: **`path`** — the
+track the helicopter is flying (a published pattern, or shared intent) — or
+**`velocity`** — only its current velocity and turn rate, extrapolated.
+**The demo uses `path`, and needs it.** With `velocity`, a turn only shows
+once it has begun, and a helicopter turns round in half the time a drone
+needs to get out of the way: in the same replay the drones are then caught
+inside the cylinder at most turns (pinned by
+`test_velocity_only_prediction_is_not_enough_for_drones_this_slow`; kinematic
+sweep over 3 tracks × 8 seeds: `velocity` 20 of 24 runs with a violation,
+closest 0.24× the volume; `path` 0 of 24, closest 1.04×).
+
+One tmux pane per block, as in A7.
+
+```bash
+# 0. host, once: containers up
+cd ~/AirStack && ./airstack.sh up && ./airstack.sh status
+```
+```bash
+# 1. ISAAC (pane 1): the airport photograph as the ground, helicopter on drone_3,
+#    its well-clear cylinder as a wire cage, marker balls on the drones.
+#    SVG_AIRPORT_TRACK = the track you will replay.
+./airstack.sh connect isaac-sim --command=bash
+NUM_ROBOTS=3 SVG_DOMAIN_ID=1 PLAY_SIM_ON_START=true \
+  SVG_SCENERY=airport SVG_AIRPORT_TRACK=kcpm_r22_pattern SVG_AIRPORT_SCALE=50 \
+  SVG_HELICOPTER_DRONES=drone_3 SVG_HELICOPTER_SCALE=3 SVG_KEEPOUT=drone_3=6.096x3.048 \
+  SVG_DRONE_COLOURS=drone_1=2a78d6,drone_2=1baf7a SVG_DRONE_MARKERS=drone_1=2a78d6,drone_2=1baf7a \
+  SVG_VIEWPORT=1920x1080 SVG_VIDEO_FPS=30 \
+  SVG_VIDEO_DIR=/isaac-sim/AirStack/robot/ros_ws/bags/_isaac_frames \
+  PYTHONPATH="$ISAAC_SIM_PYTHONPATH" /isaac-sim/python.sh \
+  /isaac-sim/AirStack/simulation/isaac-sim/launch_scripts/svg_multi_drone_single_domain.py \
+  --ext-folder ~/.local/share/ov/data/documents/Kit/shared/exts
+# add ISAAC_SIM_HEADLESS=true to run without a window. Wait for three
+# "Startup script returned successfully" lines before starting pane 2.
+```
+```bash
+# 2. INTERFACES (pane 2, robot container)
+cd ~/AirStack/robot/ros_ws && bws --packages-select svg_ground_control && sws
+./src/svg_ground_control/scripts/launch_sim_interfaces.sh 3
+```
+```bash
+# 3. GROUND CONTROL (pane 3): the replay, shots from seed 101, a rosbag
+ros2 launch svg_ground_control ground_control.launch.py \
+    config:=$(ros2 pkg prefix svg_ground_control)/share/svg_ground_control/config/adsb_replay.yaml \
+    use_mocap:=false use_led:=false adsb_track:=kcpm_r22_pattern \
+    scenario_seed:=101 record_bag:=true bag_prefix:=adsb_kcpm
+# logs the track's provenance, the speeds in kt and each drone's first shot
+```
+```bash
+# 4. FLY (pane 4). The takeoff points are up to 40 m from the spawn points:
+#    the drones climb 1.5 m straight up, then ferry there at up to 3 m/s (~25 s).
+ros2 service call /swarm_commander/takeoff std_srvs/srv/Trigger
+ros2 service call /swarm_commander/start std_srvs/srv/Trigger     # the replay: 2 min
+ros2 topic echo --once --field data /svg/commander_status | python3 -c \
+  'import sys,json; i=json.loads(sys.stdin.readline())["scenario_info"]; print(i["replay_time_s"], i["finished"], i["shot_counts"])'
+ros2 topic pub --once /svg/patrol_command std_msgs/msg/String "{data: home}"   # when finished
+ros2 service call /swarm_commander/land std_srvs/srv/Trigger
+# then Ctrl-C pane 3 (closes the bag)
+```
+```bash
+# 5. PLOT (pane 4): real units, over the aerial photograph
+python3 src/svg_ground_control/scripts/plot_wellclear.py bags/adsb_kcpm_<stamp>
+#   -> bags/adsb_kcpm_<stamp>/wellclear_trajectory.png
+python3 src/svg_ground_control/scripts/plot_wellclear.py --each bags/adsb_k*    # + the aggregate, one row per track
+```
+```bash
+# 6. UNATTENDED BATCH instead of panes 3-5 (sim only; refuses non-sim drones):
+python3 src/svg_ground_control/scripts/patrol_runs.py --runs 8 --seed 101 \
+    --config src/svg_ground_control/config/adsb_replay.yaml \
+    --launch-arg adsb_track:=kcpm_r22_pattern --duration 0 --prefix adsb_kcpm
+#   --duration 0 = each run lasts until the helicopter reaches the end of its track
+#   --video      = also film the Isaac viewport -> <bag>/wellclear_video.mp4
+#   --camera "ex,ey,ez,tx,ty,tz,18" = the Isaac camera for these runs
+```
+```bash
+# 7. VIDEO of one run (5x speed; numbers on it are real):
+python3 src/svg_ground_control/scripts/make_wellclear_video.py bags/adsb_kcpm_<stamp> bags/_isaac_frames/<frames>   # Isaac footage
+python3 src/svg_ground_control/scripts/make_wellclear_video.py bags/adsb_kcpm_<stamp>                                # 3-D view drawn from the bag (no Isaac, no GPU)
+```
+
+**Another track.** Any helicopter (or aircraft) trace in the readsb/tar1090
+`trace_full_<hex>.json` format works:
+
+```bash
+python3 scripts/adsb_to_track.py --trace trace_full_<hex>.json --start <unix s> --duration 600 \
+    --name <name> --title "<what, where>" --source-url <url> \
+    --airport <ICAO> --airports-csv airports.csv --runways-csv runways.csv \
+    --geoid-m <NOAA geoid height, m> --out tracks/<name>.json
+python3 scripts/fetch_airport_imagery.py tracks/<name>.json      # USGS NAIP photograph (US only)
+```
+`airports.csv` / `runways.csv` are the OurAirports tables (public domain); the
+geoid height comes from `https://geodesy.noaa.gov/api/geoid/ght?lat=..&lon=..`.
+Keep the replay inside the config's arena (±45 m × −45…68 m at 1:50, i.e.
+tracks up to ~4.5 × 5.6 km) or raise `adsb_scale`.
+
+**What the numbers mean** (all in the config, commented):
+
+| Parameter | Value | Effect |
+|---|---|---|
+| `adsb_track_file` / `adsb_track:=` | `kcpm_r22_pattern` | which recorded track is replayed |
+| `adsb_scale` / `adsb_time_scale` | 50 / 5 | real metres per simulated metre / real seconds per simulated second |
+| `adsb_speed_ratio` | 5 | drone speed = helicopter's median speed ÷ this; also the CBF's speed cap while the replay runs (`adsb_dodge_speed_factor: 1`) |
+| `adsb_bearing_deg`, `adsb_arrival_offset_s` | 50–130°, ±2 s | direction of a shot relative to the helicopter's heading (either side), and how long after it the drone is timed to reach the crossing point (negative: before) |
+| `adsb_shot_spread` / `adsb_shots_per_run` | `uniform` / 2 | **where** the shots cross the track. `uniform`: the replay is cut into 2 time slots per drone, dealt to the drones in turn, and each shot is aimed at the helicopter's position at its slot; the slots shift with the seed (seed x golden ratio, mod 1), so a batch of consecutive seeds covers the track evenly. A drone that cannot make its slot in time takes the nearest crossing it can; the first ~10 % of the track cannot be crossed (a drone needs that long to get from outside the keep-out to the path). Shots also land where the helicopter is too high to matter, and the drone just flies through underneath. `earliest`: each drone is shot again as soon as it can be, where the helicopter is low enough to conflict — more encounters per run, bunched around an approach or a touch-and-go (Cedar City, 8 seeds, shots per 15 s of replay: `earliest` 0, 16, 0, 0, 0, 5, 11, 1; `uniform` 1, 4, 5, 4, 5, 7, 2, 4) |
+| `adsb_lane_before` / `adsb_lane_after` | 1.5–2.1 / 1.6 keep-out radii | a shot starts and ends outside the keep-out of the point it is aimed at |
+| `adsb_avoider_altitude_m` | 1.52–2.32 m (250–380 ft) | cruise height of the drones |
+| `cbf_intruder_radius_m` / `_half_height_m` | 6.096 / 3.048 | the well-clear cylinder; 0 = the ordinary sphere against everyone |
+| `cbf_intruder_lookahead_s` | −0.8 | how far ahead of the helicopter the keep-out reaches; negative = automatic (leave at that fraction of the speed cap) |
+| `cbf_intruder_prediction` | `path` | look-ahead along the helicopter's `path` or its `velocity` (see above) |
+| `cbf_exempt_max_speed_mps` / `cbf_transit_max_speed_mps` | 6 / 3 | speed caps of the helicopter, and of everyone while no replay runs (takeoff, going home) |
+| `fence_ceiling_m` + `fence_ceiling_exempt_drones` | 2.438, `drone_3` | the drones' 400 ft ceiling; the helicopter flies above it |
+| `takeoff_climb_first_m` | 1.5 | climb straight up before ferrying to a far takeoff point |
+
+**Measured** (Isaac + PX4 SITL, 2026-12-03, seeds 101–108 per track; a "shot"
+is one lane flown, "needed avoiding" = the CBF changed the drone's command
+during it; closest approach is the smallest value of max(horizontal ÷ 1000 ft,
+vertical ÷ 500 ft), so ≥ 1 is well clear):
+
+| Track | Runs | Shots | Needed avoiding | Time inside the cylinder | Closest approach | Drone height (ft AGL) | Drone cruise / fastest measured | Helicopter median |
+|---|---|---|---|---|---|---|---|---|
+| `kcpm_r22_pattern` | 8 | 32 | 29 | **0 s** | 1.06× | 66–384 | 11.3 / 13.2 kt | 56 kt |
+| `ktts_ec35_loops` | 8 | 32 | 32 | **0 s** | 1.11× | 246–380 | 11.1 / 13.3 kt | 56 kt |
+| `kcdc_r44_circuits` (re-flown with `adsb_shot_spread: uniform`) | 8 | 32 | 16 | **0 s** | 1.01× | 78–376 | 14.9 / 16.0 kt | 73 kt |
+
+24 runs, 96 shots, never inside the well-clear cylinder. The Compton and
+Kennedy rows were flown with the earlier `earliest` shot rule (their shots
+bunch around the low parts of the track); Cedar City was re-flown with
+`uniform`, which puts its 32 shots evenly along the recording (per 15 s of
+replay: 1, 4, 5, 4, 5, 6, 2, 5 — with `earliest` it was 0, 16, 0, 0, 0, 5, 11,
+1, 31 of 33 needing avoidance, closest 1.02×). Half of the evenly spread
+shots cross where the helicopter is above ~950 ft and need no avoiding at
+all. At Compton and Cedar City some shots were cleared **by height** (the helicopter above
+~620 ft, the drone going down to as low as 66 ft); at the Kennedy strip the
+helicopter stays near 600 ft, so every one was cleared **by distance** — the
+drones hold about 1100 ft from its path until it has passed. "Fastest
+measured" is the 99th percentile of the speed differentiated from the
+recorded positions; the command itself is capped at the cruise speed.
+Figures: `bags/wellclear_aggregate_24runs.png`, `bags/wellclear_aggregate_kcdc_8runs.png`,
+`bags/adsb_*/wellclear_trajectory.png`;
+videos (seed 101 of each track): `bags/adsb_kcpm_20261203_230753/`,
+`bags/adsb_ktts_20261203_233232/`, `bags/adsb_kcdc_20261204_013210/`
+`wellclear_video.mp4`. The videos' 3-D view is the drawn one: the GPU
+locked up that day (Troubleshooting), so Isaac simulated but did not render.
+
+**Limits of the demo.** The helicopter is the same quadrotor underneath
+(4 m/s at this scale is easy for it; it follows the track within ~0.7 m =
+115 ft real). The ground is flat. The look-ahead knows the helicopter's path
+(`path`), which a real drone would only have for an aircraft on a published
+pattern or one sharing its intent. Not flown on hardware: at mocap-room scale
+(1:400) the cylinder is 0.76 × 0.38 m and the ceiling 0.30 m.
 
 ---
 
@@ -1548,8 +1859,10 @@ feedforward, so expect a looser eight).
 ### C8. Patrol — helicopter intruder vs two avoiders on hardware (`patrol_helicopter_real.yaml`)
 
 The [A7](#a7-patrol-demo--helicopter-intruder-forest-rosbag--plots-patrol_helicopteryaml)
-demo with real avoiders. Same scenario, same geometry (it was laid out
-inside the lab geofence), real-drone gains; `drone_modes` picks the mix:
+demo with real avoiders. Same scenario and the same beat and lanes in x-y
+(they were laid out inside the lab geofence), but at **lab scale**: 1.5 m
+altitude with a 1.0 m AGL floor (not 12 m / 10 m), 1.2 / 1.0 m/s (not
+2.4 / 1.8), real-drone gains; `drone_modes` picks the mix:
 
 | `drone_modes` | What flies | Also needed |
 |---|---|---|
@@ -1965,7 +2278,11 @@ python3 -m pytest test/test_cbf.py test/test_scenarios.py -q
 # node-level (needs rclpy; constructs the commander, no launch/interfaces):
 python3 -m pytest test/test_exempt.py -q          # cbf_exempt_drones / teleop decoupling
 python3 -m pytest test/test_scenery.py -q         # forest layout + helicopter mesh (pure numpy)
+python3 -m pytest test/test_patrol_plots.py -q    # plot_patrol.py / make_patrol_video.py on a synthetic run
 ROS_DOMAIN_ID=77 python3 -m pytest test/test_patrol_commander.py -q   # patrol wiring, seed, yaw-frame output, helicopter markers
+python3 -m pytest test/test_wellclear.py test/test_adsb_replay.py -q   # well-clear barrier, ADS-B track + replay scenario (pure numpy)
+python3 -m pytest test/test_wellclear_plots.py -q    # plot_wellclear.py / make_wellclear_video.py / drawn scene on a synthetic run
+ROS_DOMAIN_ID=77 python3 -m pytest test/test_adsb_commander.py -q    # replay config wiring + the real control loop flown against a simple plant
 
 # closed-loop functional (fake drones; launch the matching commander first):
 #   ground_control.launch.py config:=<share>/config/<cfg>.yaml   then:
@@ -1987,11 +2304,18 @@ come up before starting a test.
 
 | Symptom | Cause / fix |
 |---|---|
+| Isaac runs but **saves no video frames**, its log floods with `CUDA error 100: cudaErrorNoDevice`, `nvidia-smi` shows `ERR!` | the GPU has locked up (kernel log: `NVRM: Xid 119 ... GSP timeout`, then `GPU is probably locked`). Physics still steps, so flights, bags and plots work; rendering does not until the machine is **rebooted**. Meanwhile `make_wellclear_video.py <bag>` (no frames directory) draws the 3-D view from the bag. Seen 2026-12-03 on the RTX 5080 (driver 580.159) right after an Isaac restart |
+| adsb_replay: Isaac hangs at start with endless `simulator_mavlink poll timeout`, MAVROS `connected: false` | either the GPU fault above, or the interfaces were started before all three PX4 instances had booted. Wait for three `Startup script returned successfully` lines in the Isaac pane before `launch_sim_interfaces.sh` |
 | sim drones move **~2.5× faster than commanded**, takeoff done in 2 s, odometry at ~76 Hz | Isaac is running faster than real time (headless, no cameras) while the commander is on the wall clock. The launcher paces itself by default (`SVG_REALTIME=true`, A2); you have an old launcher or set it `false`. Check `ros2 topic hz /drone_1/odometry_conversion/odometry` ≈ 30 Hz |
 | patrol: the helicopter **spirals out of the arena**, fence messages for drone_3 | a yawing sim drone flown with a world-frame velocity: the MAVROS interface sends `MAV_FRAME_BODY_NED`, so PX4 flies the command in the drone's yaw frame. Needs `sim_velocity_command_frame: "body"` together with `velocity_heading_kp > 0` (the commander now refuses the combination without it) — bag `patrol_dev_20261120_041612` |
 | patrol: an avoider is **pushed along in front of the helicopter** for metres instead of dodging | it was aimed dead on (`patrol_intercept_behind_s: 0`): the intruder never yields and the min-norm CBF has no reason to step aside, so the avoider retreats ahead of it until the path bends. Aim at the flank (`1.0`) |
 | patrol: avoiders **dive under / climb over** the helicopter (0.35 m / 2.7 m) | the lanes and the patrol are at different heights: the CBF's push then has a vertical part that grows as the avoider slides round the keep-out sphere. Put everyone at one altitude (the config's 1.5 m) |
-| patrol: sim avoiders pass **inside** the 1.1 m keep-out (0.95–1.0 m) | velocity-only sim drones lag the command ~0.6 s; lower `cbf_alpha` (1.0 holds 1.1 m, 1.5 does not). Real drones on the trajectory output track tighter |
+| patrol: sim avoiders pass **inside** the 1.1 m keep-out (0.9–1.0 m) | velocity-only sim drones lag the command ~0.6 s. Either lower `cbf_alpha` (1.0 holds 1.1 m without help, at the price of wide dodges) or keep `sim_velocity_lead_s: 0.8` and stay at or below alpha 1.7 (2.0 is the edge, 2.5 is too late). Real drones on the trajectory output track tighter |
+| patrol: on a route that runs **alongside** the patrol, an avoider follows right behind the helicopter and dips inside the keep-out (0.8–1.05 m), whatever `cbf_alpha` | it is being timed "just behind" an intruder it flies parallel to, so it tailgates instead of crossing. Set `patrol_intercept_min_crossing_deg: 40` (only genuine crossings are timed; a leg predicted to run alongside is not left on the timeout either) |
+| patrol: with altitude changes every departure is a **timeout**, `0 timed departures` | the timed meeting is judged in 3-D and never lines up; set `patrol_intercept_miss_z_m: 0.8` (horizontal miss, within that height) |
+| patrol: trajectories **tangled** — avoiders carried metres off their lanes, into each other's | the filter is acting too early for the speed: `cbf_alpha` 1.0 with no lead. Use `sim_velocity_lead_s: 0.8` with `cbf_alpha: 1.7` (A7 table): widest sidestep 1.5 m instead of 3–5 m |
+| `patrol_runs.py --video`: **"NO FRAMES are being recorded"** | Isaac was started without `SVG_VIDEO_DIR=/isaac-sim/AirStack/robot/ros_ws/bags/_isaac_frames` (A7), or with another directory than the one the script writes its `record` file to (`--frames-dir`) |
+| `patrol_runs.py`: after ~50 min of sim flying a run stops at **"timed out waiting for every drone holding its takeoff point"**; the commander log has `arm -> success=False` | PX4 SITL's simulated battery has run down (`Preflight Fail: Battery unhealthy`, `Arming denied` in the Isaac terminal; the flights just before may already carry low-battery failsafe warnings). Restart the Isaac launcher and the interfaces — fresh PX4 instances start full — and re-fly those seeds |
 | `plot_patrol.py`: `No module named rosbag2_py` / `matplotlib` | run it in the robot container (`cd ~/AirStack/robot/ros_ws && sws`), not on the host |
 | `[ERROR] Docker daemon is not running` but it is | user not in `docker` group: `sudo usermod -aG docker $USER`, then a real logout/login (lock screen doesn't count), or `newgrp docker` per shell |
 | LED strip **dark** on a drone | On the VOXL: `systemctl status svg-led`, `journalctl -u svg-led -n 30`. "cannot open /run/mpa/modal_io_bridge" = this voxl-px4 build has no FIFO (Starling 2 Max SDK) — the daemon then sends the same packet as a **MAVLink TUNNEL** through `voxl-mavlink-server` (`/run/mpa/mavlink_onboard/control`; needs that service active; journal: "opened MAVLink tunnel sink"). The tunnel payload type is a ModalAI enum; `voxl_setup_led.sh` reads it from the mavlink headers (211 on SDK 1.8) — wrong value = dark strip. Still dark: strip is RGB not RGBW (`LED_EXTRA_ARGS="--rgb"`), `--brightness 0`, or the strip is not on ESC **id 0** (fw ≥ 39 only lets id 0 drive it). Hardware check with PX4 stopped: `voxl-esc` wrapper procedure + `python3 voxl-esc-neopixel-test.py --mode all -n 11 --brightness 40 --id 0` in `/usr/share/modalai/voxl-esc-tools` |

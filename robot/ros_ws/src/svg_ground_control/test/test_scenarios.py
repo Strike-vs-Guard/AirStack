@@ -614,3 +614,144 @@ def test_patrol_aiming_behind_the_intruder_turns_the_sweep_into_a_short_dodge() 
     assert behind[0] < 0.6 * head_on[0]           # a dodge, not a ride
     assert behind[1] > 5.0 and behind[3] >= 4     # the CBF still had to act, often
     assert min(head_on[2], behind[2]) >= 2 * 0.55 - 0.05   # and the barrier held
+
+
+def test_patrol_go_home_brings_everyone_back_to_the_takeoff_points() -> None:
+    safety_radius, dt = 0.55, 0.05
+    sc = make_patrol(seed=2, **PATROL_IDEAL)
+    sc.reset_tracking()
+    home = sc.initial_positions().copy()
+    positions = home.copy()
+    fixed = np.array([False, False, True])
+    min_pair = np.inf
+
+    def step():
+        nonlocal positions, min_pair
+        nominal = sc.nominal_velocity(positions, dt=dt)
+        result = filter_velocities(nominal, positions, safety_radius, 2.5,
+                                   alpha=1.5, fixed=fixed)
+        positions = positions + result.velocities * dt
+        min_pair = min(min_pair, min(np.linalg.norm(positions[a] - positions[b])
+                                     for a, b in ((0, 1), (0, 2), (1, 2))))
+
+    for _ in range(int(20 / dt)):                       # patrol for a while
+        step()
+    assert np.linalg.norm(positions - home, axis=1).max() > 1.0 and not sc.homed
+    carrot = sc.carrot.copy()
+    sc.go_home()
+    for _ in range(int(25 / dt)):
+        step()
+        if sc.homed:
+            break
+    assert sc.homed and sc.info['homing'] and sc.info['homed']
+    assert np.linalg.norm(positions - home, axis=1).max() < 0.35
+    np.testing.assert_allclose(sc.carrot, carrot)       # the patrol stood still meanwhile
+    np.testing.assert_allclose(sc.goals, home)
+    assert min_pair >= 2.0 * safety_radius - 0.05       # the CBF held on the way back too
+    sc.reset_tracking()                                 # ~/start: patrolling again
+    assert not sc.homing and not sc.homed
+
+
+def test_patrol_multi_waypoint_routes_loop_and_shuttle() -> None:
+    triangles = np.array([[[-3.2, -1.4, 1.5], [4.2, -1.0, 1.5], [0.5, -3.6, 1.8]],
+                          [[-3.2, 1.5, 1.5], [4.2, 1.1, 1.5], [0.5, 3.6, 1.3]]])
+
+    def visits(mode, count=7):
+        """Fly avoider 0 from waypoint to waypoint; the indices it is sent to."""
+        sc = make_patrol(seed=3, avoider_routes=triangles, route_points=3,
+                         route_mode=mode, intercept=False, dwell_s=0.0)
+        sent = []
+        sc.on_departure = lambda i, goal, reason: sent.append(
+            int(np.argmin(np.linalg.norm(triangles[i] - goal, axis=1)))) if i == 0 else None
+        sc.reset_tracking()
+        p = sc.initial_positions().copy()
+        for _ in range(4000):
+            sc.nominal_velocity(p, dt=0.05)
+            p[:2] = sc.goals[:2]                 # each avoider jumps onto its goal
+            if len(sent) >= count:
+                break
+        return sc, sent
+
+    sc, order = visits('loop')
+    assert order == [1, 2, 0, 1, 2, 0, 1]                    # round the circuit
+    assert sc.avoider_routes.shape == (2, 3, 3) and sc.info['route_mode'] == 'loop'
+    np.testing.assert_allclose(sc.initial_positions()[:2], triangles[:, 0])
+    assert sc.paths[1].shape == (4, 3)                       # the drawn circuit is closed
+    np.testing.assert_allclose(sc.paths[1][-1], triangles[0, 0])
+    sc, order = visits('shuttle')
+    assert order == [1, 2, 1, 0, 1, 2, 1]                    # out and back the same way
+    assert sc.paths[1].shape == (3, 3)
+
+    with pytest.raises(ValueError, match='avoider_routes needs 18'):
+        make_patrol(route_points=3)                          # 2-point routes given
+    with pytest.raises(ValueError, match='route_mode'):
+        make_patrol(route_mode='zigzag')
+
+    # and the CBF still deconflicts a 3-D circuit
+    sc = make_patrol(seed=1, avoider_routes=triangles, route_points=3,
+                     route_mode='loop', **PATROL_IDEAL)
+    sc.reset_tracking()
+    positions = sc.initial_positions().copy()
+    fixed = np.array([False, False, True])
+    min_pair = np.inf
+    for _ in range(int(60 / 0.05)):
+        nominal = sc.nominal_velocity(positions, dt=0.05)
+        result = filter_velocities(nominal, positions, 0.55, 2.5, alpha=1.5, fixed=fixed)
+        positions = positions + result.velocities * 0.05
+        min_pair = min(min_pair, min(np.linalg.norm(positions[a] - positions[b])
+                                     for a, b in ((0, 1), (0, 2), (1, 2))))
+    assert min_pair >= 2 * 0.55 - 0.05 and sc.encounters >= 4
+
+
+def test_patrol_intercept_can_be_judged_horizontally_within_a_height_window() -> None:
+    # The same patrol flown 0.6 m above the lanes: in 3-D nothing ever comes
+    # within 0.35 m, so every departure is a timeout; judged horizontally
+    # (within 0.8 m in height) the avoiders are timed onto it again.
+    high = PATROL_WAYPOINTS + [0.0, 0.0, 0.6]
+
+    def reasons(**kw):
+        sc = make_patrol(seed=2, waypoints=high, jitter=(0.45, 0.5, 0.0),
+                         max_wait_s=6.0, **PATROL_IDEAL, **kw)
+        log = []
+        sc.on_departure = lambda i, goal, reason: log.append(reason)
+        sc.reset_tracking()
+        positions = sc.initial_positions().copy()
+        fixed = np.array([False, False, True])
+        for _ in range(int(40 / 0.05)):
+            nominal = sc.nominal_velocity(positions, dt=0.05)
+            result = filter_velocities(nominal, positions, 0.55, 2.5, alpha=1.5, fixed=fixed)
+            positions = positions + result.velocities * 0.05
+        return log
+
+    assert set(reasons()) == {'timeout'}
+    timed = reasons(intercept_miss_z_m=0.8)
+    assert timed.count('intercept') >= 3
+    assert set(reasons(intercept_miss_z_m=0.3)) == {'timeout'}     # window too thin
+
+
+def test_patrol_only_times_crossings_not_tailgates() -> None:
+    # One avoider lane laid ALONG the east side of the racetrack (the intruder
+    # flies up it), one across it. With a minimum crossing angle the lane
+    # along the patrol is never left on a timed intercept, and not on the
+    # first timeout either while the prediction still runs alongside.
+    routes = np.array([[[1.5, -3.4, 1.5], [1.5, 3.4, 1.5]],        # along the east side
+                       [[-3.2, 1.5, 1.5], [4.2, 1.1, 1.5]]])       # across
+    def reasons(angle):
+        sc = make_patrol(seed=2, avoider_routes=routes, jitter=(0.0, 0.0, 0.0),
+                         intercept_min_crossing_deg=angle, max_wait_s=4.0, **PATROL_IDEAL)
+        log = []
+        sc.on_departure = lambda i, goal, reason: log.append((i, reason))
+        sc.reset_tracking()
+        positions = sc.initial_positions().copy()
+        fixed = np.array([False, False, True])
+        for _ in range(int(40 / 0.05)):
+            nominal = sc.nominal_velocity(positions, dt=0.05)
+            result = filter_velocities(nominal, positions, 0.55, 2.5, alpha=1.5, fixed=fixed)
+            positions = positions + result.velocities * 0.05
+        return log
+
+    free = reasons(0.0)
+    assert (0, 'intercept') in free                       # no rule: it is sent up alongside
+    strict = reasons(40.0)
+    assert (0, 'intercept') not in strict                 # the lane along the patrol: never timed
+    assert (1, 'intercept') in strict                     # the crossing lane still is

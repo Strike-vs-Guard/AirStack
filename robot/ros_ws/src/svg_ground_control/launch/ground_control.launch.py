@@ -37,6 +37,13 @@
         config:=<share>/config/patrol_helicopter.yaml use_mocap:=false \
         scenario_seed:=-1 record_bag:=true bag_prefix:=patrol
 
+    # ADS-B replay: the helicopter flies a REAL recorded trajectory (a track
+    # in tracks/, adsb_track:=<name>), two drones five times slower are shot
+    # across its path and stay well clear (1000 ft / 500 ft at the replay scale):
+    ros2 launch svg_ground_control ground_control.launch.py \
+        config:=<share>/config/adsb_replay.yaml use_mocap:=false use_led:=false \
+        adsb_track:=kcpm_r22_pattern scenario_seed:=101 record_bag:=true bag_prefix:=adsb
+
 Teleop is NOT started here by default. Start it first, in its own terminal,
 and check the printed stick readings before bringing up the commander:
     ros2 launch svg_ground_control teleop.launch.py config:=<same config>
@@ -152,6 +159,9 @@ def launch_setup(context, *args, **kwargs):
     scenario_seed = LaunchConfiguration('scenario_seed').perform(context).strip()
     if scenario_seed:
         commander_params.append({'scenario_seed': int(scenario_seed)})
+    adsb_track = LaunchConfiguration('adsb_track').perform(context).strip()
+    if adsb_track:
+        commander_params.append({'adsb_track_file': adsb_track})
 
     teleop_names = config_teleop_drones(config_path, teleop_drones)
 
@@ -236,7 +246,13 @@ def generate_launch_description():
             'scenario', default_value='',
             description='Override the scenario from the config: hover, '
                         'random_walk, random_goals, head_on, antipodal, squeeze, '
-                        'figure_eight, goal_sequence, patrol'),
+                        'figure_eight, goal_sequence, patrol, adsb_replay'),
+        DeclareLaunchArgument(
+            'adsb_track', default_value='',
+            description='adsb_replay: the helicopter track to replay, a name '
+                        'in the package tracks/ folder (kcpm_r22_pattern, '
+                        'ktts_ec35_loops, kcdc_r44_circuits) or a path; '
+                        'overrides adsb_track_file from the config'),
         DeclareLaunchArgument(
             'scenario_seed', default_value='',
             description='Override scenario_seed from the config: the seed of '

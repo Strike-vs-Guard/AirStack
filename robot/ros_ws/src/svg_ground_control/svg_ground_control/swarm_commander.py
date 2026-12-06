@@ -109,6 +109,7 @@ Lifecycle (std_srvs/Trigger services):
     ~/reset_fence — clear a latched geofence breach
 """
 
+import dataclasses
 import json
 import math
 import os
@@ -133,6 +134,7 @@ from trajectory_msgs.msg import MultiDOFJointTrajectory, MultiDOFJointTrajectory
 from visualization_msgs.msg import Marker, MarkerArray
 from airstack_msgs.srv import RobotCommand
 
+from svg_ground_control.adsb_replay import ReplayTrack, resolve_track_file
 from svg_ground_control.cbf_filter import filter_velocities
 from svg_ground_control.helicopter_mesh import ROTOR_HUB as HELICOPTER_ROTOR_HUB
 from svg_ground_control.fence import (BEHAVIORS as FENCE_BEHAVIORS, box_contains,
@@ -142,6 +144,7 @@ from svg_ground_control.position_hold import (advance_reference, leash, ramp_vel
                                               tracking_velocity)
 from svg_ground_control.scenarios import Bounds, make_scenario
 from svg_ground_control.trajectory import seek_velocity, stopping_distance
+from svg_ground_control.wellclear import WellClear, filter_velocities_wellclear
 
 
 def heading_to_yaw(theta_deg: float) -> float:
@@ -320,6 +323,13 @@ class DroneHandle:
         # command (bag run_060352: altitude walked down 1.1 m on pure x-y
         # stick, and released sticks kept it coasting).
         self.published = np.zeros(3)
+        # Smoothed rate of change of the published command (m/s^2), for the
+        # lead on sim velocity commands (sim_velocity_lead_s).
+        self.command_rate = np.zeros(3)
+        # Course (rad) and turn rate (rad/s) of this drone while it is a
+        # fixed row of the CBF (an intruder): see the control loop.
+        self.course = None
+        self.turn_rate = 0.0
         # Outcome of the most recent robot_command (offboard / arm / disarm)
         # sent to this drone, for the status topic:
         # {'label', 'result': 'pending'|'ok'|'rejected'|'error'|'skipped',
@@ -450,7 +460,8 @@ class SwarmCommander(Node):
         # patrol_response_lag_s: how long a drone takes to get going after
         # the command (sim/MAVROS ~0.5, trajectory output ~0.2).
         #   ros2 topic pub --once /svg/patrol_command std_msgs/msg/String "{data: pause}"
-        #   (also: resume, reseed, reseed <n>)
+        #   (also: resume, reseed, reseed <n>, home = everyone back to its
+        #   takeoff point, e.g. before ~/land)
         self.declare_parameter('patrol_waypoints',
                                [2.0, 0.0, 1.5, 0.0, 2.0, 1.5, -2.0, 0.0, 1.5, 0.0, -2.0, 1.5])
         self.declare_parameter('patrol_jitter_m', [0.45, 0.5, 0.05])
@@ -462,11 +473,24 @@ class SwarmCommander(Node):
         self.declare_parameter('patrol_avoider_routes',
                                [-3.0, -0.5, 1.5, 3.0, 0.5, 1.5,
                                 0.0, -3.0, 1.5, 0.0, 3.0, 1.5])
+        # More than a straight lane: patrol_avoider_route_points waypoints per
+        # avoider (patrol_avoider_routes then holds that many x,y,z per
+        # avoider), flown 'shuttle' (A, B, ..., K and back the same way) or
+        # 'loop' (round the circuit A, B, ..., K, A).
+        self.declare_parameter('patrol_avoider_route_points', 2)
+        self.declare_parameter('patrol_avoider_route_mode', 'shuttle')
         self.declare_parameter('patrol_dwell_s', 1.5)
         self.declare_parameter('patrol_max_wait_s', 12.0)
         self.declare_parameter('patrol_arrival_m', 0.3)
         self.declare_parameter('patrol_intercept', True)
         self.declare_parameter('patrol_intercept_miss_m', 0.35)
+        # > 0: judge that miss horizontally, with the two within this much
+        # in height (patrols / routes that change altitude). 0 = 3-D distance.
+        self.declare_parameter('patrol_intercept_miss_z_m', 0.0)
+        # Only time a departure onto a crossing at least this far (deg) from
+        # parallel and from head-on; 0 = any. An avoider aimed just behind an
+        # intruder it flies alongside tailgates it instead of crossing.
+        self.declare_parameter('patrol_intercept_min_crossing_deg', 0.0)
         # Aim that many seconds BEHIND the intruder (0 = dead on). Dead on,
         # the avoider arrives in front of an obstacle that never yields and
         # is pushed along ahead of it for metres; ~1 s behind it meets the
@@ -476,6 +500,56 @@ class SwarmCommander(Node):
         self.declare_parameter('patrol_response_lag_s', 0.4)
         self.declare_parameter('patrol_intruder_cbf_exempt', True)
         self.declare_parameter('patrol_command_topic', '/svg/patrol_command')
+        # ---- adsb_replay scenario (adsb_replay.py) -------------------------
+        # The LAST drone replays a real helicopter trajectory recorded over
+        # ADS-B (adsb_track_file: a name in the package's tracks/ folder or a
+        # path; made by scripts/adsb_to_track.py) and never yields; the
+        # others are shot across its path from random directions and must
+        # stay WELL CLEAR of it (cbf_intruder_* below). The track is in real
+        # units and is shrunk for the replay: adsb_scale real metres per
+        # simulated metre, adsb_time_scale real seconds per simulated second
+        # (1:50 at 5x: speeds are 1:10). adsb_origin: where the track's
+        # reference point goes [x, y, z of the ground]. adsb_min_height_m:
+        # lowest the replayed helicopter goes (a touchdown becomes a low
+        # pass). adsb_speed_ratio: the avoiders fly at the helicopter's
+        # median speed divided by this (5 = helicopter five times faster)
+        # and are capped at adsb_dodge_speed_factor times that while dodging;
+        # 0 = scenario_speed_mps / cbf_max_speed_mps as configured.
+        # Shots: a lane starts adsb_lane_before (drawn from [low, high]) and
+        # ends adsb_lane_after horizontal keep-out sizes from the crossing
+        # point, crosses the helicopter's heading at adsb_bearing_deg (drawn
+        # from [low, high], either side; 90 = square across), is flown at a
+        # height drawn from adsb_avoider_altitude_m and timed to reach the
+        # crossing point adsb_arrival_offset_s (drawn) after the helicopter.
+        # pause / resume / home on patrol_command_topic work here too.
+        self.declare_parameter('adsb_track_file', 'kcpm_r22_pattern')
+        self.declare_parameter('adsb_scale', 50.0)
+        self.declare_parameter('adsb_time_scale', 5.0)
+        self.declare_parameter('adsb_origin', [0.0, 0.0, 0.0])
+        self.declare_parameter('adsb_min_height_m', 0.5)
+        self.declare_parameter('adsb_speed_ratio', 5.0)
+        self.declare_parameter('adsb_dodge_speed_factor', 1.0)
+        self.declare_parameter('adsb_track_gain', 1.0)
+        self.declare_parameter('adsb_face_path', True)
+        self.declare_parameter('adsb_lane_before', [1.5, 2.1])
+        self.declare_parameter('adsb_lane_after', 1.6)
+        self.declare_parameter('adsb_bearing_deg', [50.0, 130.0])
+        self.declare_parameter('adsb_avoider_altitude_m', [1.5, 2.3])
+        self.declare_parameter('adsb_arrival_offset_s', [-2.0, 2.0])
+        self.declare_parameter('adsb_area_margin_m', 12.0)
+        self.declare_parameter('adsb_arrival_m', 0.4)
+        self.declare_parameter('adsb_response_lag_s', 0.5)
+        self.declare_parameter('adsb_patience_s', 30.0)
+        # Where the shots cross the track. 'uniform': evenly along the whole
+        # recording -- adsb_shots_per_run time slots per avoider, shifted by
+        # a random phase per seed, each shot aimed at the helicopter's
+        # position at its slot (also where it is too high to matter).
+        # 'earliest': as soon as each avoider can, where the helicopter is
+        # low enough to conflict -- more encounters, bunched around the
+        # low parts of the track.
+        self.declare_parameter('adsb_shot_spread', 'uniform')
+        self.declare_parameter('adsb_shots_per_run', 2)
+        self.declare_parameter('adsb_intruder_cbf_exempt', True)
         # Used by the 'hover' scenario only: flat [x1,y1,z1, ...] per drone.
         self.declare_parameter('hover_positions',
                                [-1.5, 0.0, 1.2, 1.5, 0.0, 1.2, 0.0, -1.5, 1.2])
@@ -537,6 +611,12 @@ class SwarmCommander(Node):
         self.declare_parameter('fence_enabled', False)
         self.declare_parameter('fence_min', [-1000.0, -1000.0, -1000.0])
         self.declare_parameter('fence_max', [1000.0, 1000.0, 1000.0])
+        # A lower ceiling for some drones (keep_in only): every drone NOT in
+        # fence_ceiling_exempt_drones is held below fence_ceiling_m, whatever
+        # fence_max says -- e.g. small drones limited to 400 ft above the
+        # ground while the helicopter they avoid flies above it. 0 = off.
+        self.declare_parameter('fence_ceiling_m', 0.0)
+        self.declare_parameter('fence_ceiling_exempt_drones', '')
         # 'hold_all': breach -> everyone freezes (latch, ~/reset_fence).
         # 'keep_in' : nobody stops; commanded drones are held inside the box
         #             by a per-axis velocity barrier (see fence.py).
@@ -605,6 +685,20 @@ class SwarmCommander(Node):
         # (velocity_heading_kp > 0: a patrol flown with 'world' spirals out of
         # the arena). Real drones (px4_interface, ENU) are never rotated.
         self.declare_parameter('sim_velocity_command_frame', 'world')
+        # Lead on the velocity sent to SIM drones (s). A SITL drone follows a
+        # bare velocity setpoint about 0.6 s late (velocity loop + attitude),
+        # with no feedforward to shorten it -- the trajectory output real
+        # drones get has one. sent = v + lead * dv/dt, with dv/dt the rate of
+        # change of the command itself (lightly smoothed) and the extra term
+        # capped at sim_velocity_lead_max_mps, cancels most of a first-order
+        # lag of that length: the drone is where the command says ~0.2 s
+        # later instead of ~0.6 s. That is what lets the CBF be used with a
+        # higher alpha (later, tighter dodges) at speed without passes
+        # inside the keep-out. 0 (default) = the command as it is. Live:
+        #   ros2 param set /swarm_commander sim_velocity_lead_s 0.4
+        # All book-keeping (reference, CBF, status) stays on the un-led value.
+        self.declare_parameter('sim_velocity_lead_s', 0.0)
+        self.declare_parameter('sim_velocity_lead_max_mps', 1.5)
 
         # ---- Status snapshot (std_msgs/String, JSON) ----------------------
         # Read by the SVG Basestation panel. 0 disables it.
@@ -627,6 +721,12 @@ class SwarmCommander(Node):
         # Takeoff climb speed (a braking-law profile toward the takeoff
         # target, not a P-law: a 1 m target must not mean a 1 m/s step).
         self.declare_parameter('takeoff_speed_mps', 0.5)
+        # > 0: a takeoff climbs straight up to this height (or the takeoff
+        # target's, if lower) before it moves sideways. For takeoff targets
+        # far from where the drone stands (adsb_replay: tens of metres), so
+        # it does not leave the ground in a flat, fast slide. 0 = straight
+        # at the target from the ground, as before.
+        self.declare_parameter('takeoff_climb_first_m', 0.0)
         # Leash of the reference point while ASCENDING / LANDING / holding
         # outside a mission. PX4's altitude loop is stiff (MPC_Z_P = 5) and a
         # drone cannot follow anything during its takeoff thrust ramp
@@ -642,6 +742,43 @@ class SwarmCommander(Node):
         self.declare_parameter('cbf_safety_radius_m', 0.55)
         self.declare_parameter('cbf_max_speed_mps', 1.2)
         self.declare_parameter('cbf_alpha', 2.5)
+        # WELL CLEAR of an intruder (wellclear.py). With cbf_intruder_radius_m
+        # > 0 a drone paired with a CBF-exempt or external drone (the
+        # intruder) does not get the sphere above but a flat cylinder: it
+        # must be cbf_intruder_radius_m away horizontally OR
+        # cbf_intruder_half_height_m away vertically. The cylinder reaches
+        # cbf_intruder_lookahead_s ahead of the intruder along its predicted
+        # path (constant turn rate), tapering to a point, so a drone much
+        # slower than the intruder is moved out of its way sideways or down
+        # in time instead of being chased; 0 = the cylinder where the
+        # intruder is; negative = automatic, e.g. -0.8: long enough that a
+        # drone has to leave the keep-out at only 0.8 of its speed cap.
+        # cbf_intruder_alpha is that barrier's own gain (lower =
+        # earlier), cbf_intruder_power how square the smoothed cylinder is.
+        # Pick the look-ahead so that radius / lookahead is below the drones'
+        # speed cap (the commander warns if not).
+        self.declare_parameter('cbf_intruder_radius_m', 0.0)
+        self.declare_parameter('cbf_intruder_half_height_m', 0.0)
+        self.declare_parameter('cbf_intruder_lookahead_s', 0.0)
+        self.declare_parameter('cbf_intruder_alpha', 1.0)
+        self.declare_parameter('cbf_intruder_power', 6.0)
+        # What the look-ahead is drawn along. 'velocity': the intruder's
+        # current velocity and turn rate, extrapolated -- all a receiver of
+        # its position reports knows. 'path': the path the scenario says it
+        # will fly (adsb_replay: the recorded track from here on), as for an
+        # aircraft on a published pattern or one that shares its intent;
+        # falls back to 'velocity' where the scenario has none. Against an
+        # intruder several times faster than the avoiders only 'path' keeps
+        # them well clear through its turns: by the time a turn shows in the
+        # velocity it is too late to get out of the way (README, adsb_replay).
+        self.declare_parameter('cbf_intruder_prediction', 'velocity')
+        # Speed cap of CBF-exempt drones (an intruder may be much faster
+        # than the drones avoiding it); 0 = cbf_max_speed_mps.
+        self.declare_parameter('cbf_exempt_max_speed_mps', 0.0)
+        # Speed cap while no mission runs (takeoff, getting into position,
+        # holding) and while a scenario flies everyone home; 0 =
+        # cbf_max_speed_mps. Lets slow mission drones ferry at a useful pace.
+        self.declare_parameter('cbf_transit_max_speed_mps', 0.0)
         self.declare_parameter('teleop_max_speed_mps', 1.2)
         # Position-mode teleop: leash of the teleop reference point (how far
         # it may run ahead of a drone that is held back by the CBF, fence or
@@ -684,6 +821,10 @@ class SwarmCommander(Node):
             self.get_parameter('velocity_heading_max_rate_rps').value))
         self.sim_velocity_frame = str(
             self.get_parameter('sim_velocity_command_frame').value).strip()
+        self.sim_velocity_lead = max(0.0, float(
+            self.get_parameter('sim_velocity_lead_s').value))
+        self.sim_velocity_lead_max = abs(float(
+            self.get_parameter('sim_velocity_lead_max_mps').value))
         if self.sim_velocity_frame not in ('world', 'body'):
             raise ValueError(
                 f"sim_velocity_command_frame '{self.sim_velocity_frame}' unknown; "
@@ -737,6 +878,11 @@ class SwarmCommander(Node):
         self.fence_margin = float(self.get_parameter('fence_margin_m').value)
         self.fence_grid_cell = float(self.get_parameter('fence_grid_cell_m').value)
         self.fence_breached = False
+        self.fence_ceiling = float(self.get_parameter('fence_ceiling_m').value)
+        self.fence_ceiling_exempt = set(name_list('fence_ceiling_exempt_drones'))
+        for n in self.fence_ceiling_exempt:
+            if n not in names:
+                raise ValueError(f'fence_ceiling_exempt_drones: "{n}" not in drone_names')
         if not (self.fence_keep_in_gain > 0.0):
             raise ValueError(f'fence_keep_in_gain must be > 0, got {self.fence_keep_in_gain}')
         if self.fence_enabled and np.any(self.fence_min >= self.fence_max):
@@ -764,12 +910,49 @@ class SwarmCommander(Node):
         self.arrival_threshold = float(self.get_parameter('arrival_threshold_m').value)
         self.land_speed = float(self.get_parameter('land_speed_mps').value)
         self.takeoff_speed = float(self.get_parameter('takeoff_speed_mps').value)
+        self.takeoff_climb_first = float(
+            self.get_parameter('takeoff_climb_first_m').value)
         self.hold_lead = float(self.get_parameter('hold_lead_m').value)
         self.land_complete_alt = float(
             self.get_parameter('land_complete_altitude_m').value)
         self.cbf_safety_radius = float(self.get_parameter('cbf_safety_radius_m').value)
         self.cbf_max_speed = float(self.get_parameter('cbf_max_speed_mps').value)
         self.cbf_alpha = float(self.get_parameter('cbf_alpha').value)
+        self.cbf_exempt_max_speed = float(
+            self.get_parameter('cbf_exempt_max_speed_mps').value)
+        self.cbf_transit_max_speed = float(
+            self.get_parameter('cbf_transit_max_speed_mps').value)
+        self.wellclear = None
+        intruder_radius = float(self.get_parameter('cbf_intruder_radius_m').value)
+        if intruder_radius > 0.0:
+            half_height = float(self.get_parameter('cbf_intruder_half_height_m').value)
+            if half_height <= 0.0:
+                raise ValueError('cbf_intruder_radius_m > 0 needs '
+                                 'cbf_intruder_half_height_m > 0 too')
+            keep_in = self.fence_enabled and self.fence_behavior == 'keep_in'
+            # The altitude band the avoiders live in decides whether going
+            # under (or over) the intruder is an option at all.
+            floor = float(self.fence_min[2]) if keep_in else -np.inf
+            ceiling = float(self.fence_max[2]) if keep_in else np.inf
+            if keep_in and self.fence_ceiling > 0.0:
+                ceiling = min(ceiling, self.fence_ceiling)
+            self.wellclear = WellClear(
+                radius=intruder_radius, half_height=half_height,
+                lookahead_s=max(0.0, float(
+                    self.get_parameter('cbf_intruder_lookahead_s').value)),
+                alpha=float(self.get_parameter('cbf_intruder_alpha').value),
+                power=float(self.get_parameter('cbf_intruder_power').value),
+                floor=floor, ceiling=ceiling)
+            if not (self.wellclear.alpha > 0.0 and self.wellclear.power >= 2.0):
+                raise ValueError('cbf_intruder_alpha must be > 0 and '
+                                 'cbf_intruder_power >= 2')
+        self.wellclear_prediction = str(
+            self.get_parameter('cbf_intruder_prediction').value).strip()
+        if self.wellclear_prediction not in ('velocity', 'path'):
+            raise ValueError(
+                f"cbf_intruder_prediction '{self.wellclear_prediction}' unknown; "
+                'use velocity|path')
+        self._wellclear_rows = []      # last tick's intruder rows (status)
         self.teleop_max_speed = float(self.get_parameter('teleop_max_speed_mps').value)
         self.teleop_kp = float(self.get_parameter('teleop_kp').value)
         self.teleop_lead = float(self.get_parameter('teleop_lead_m').value)
@@ -855,6 +1038,10 @@ class SwarmCommander(Node):
                 waypoints=np.array(self.get_parameter('patrol_waypoints').value),
                 avoider_routes=np.array(
                     self.get_parameter('patrol_avoider_routes').value),
+                route_points=int(
+                    self.get_parameter('patrol_avoider_route_points').value),
+                route_mode=str(
+                    self.get_parameter('patrol_avoider_route_mode').value).strip(),
                 jitter=np.array(self.get_parameter('patrol_jitter_m').value),
                 intruder_speed=float(
                     self.get_parameter('patrol_intruder_speed_mps').value),
@@ -872,10 +1059,60 @@ class SwarmCommander(Node):
                     self.get_parameter('patrol_intercept_miss_m').value),
                 intercept_behind_s=float(
                     self.get_parameter('patrol_intercept_behind_s').value),
+                intercept_miss_z_m=float(
+                    self.get_parameter('patrol_intercept_miss_z_m').value),
+                intercept_min_crossing_deg=float(
+                    self.get_parameter('patrol_intercept_min_crossing_deg').value),
                 response_lag_s=float(
                     self.get_parameter('patrol_response_lag_s').value),
                 intruder_cbf_exempt=bool(
                     self.get_parameter('patrol_intruder_cbf_exempt').value))
+        elif scenario_name == 'adsb_replay':
+            folders = [os.path.join(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))), 'tracks')]
+            try:
+                from ament_index_python.packages import get_package_share_directory
+                folders.insert(0, os.path.join(
+                    get_package_share_directory('svg_ground_control'), 'tracks'))
+            except Exception:       # not installed (tests from the source tree)
+                pass
+            self.adsb_track_path = resolve_track_file(
+                str(self.get_parameter('adsb_track_file').value).strip(), folders)
+            track = ReplayTrack.load(
+                self.adsb_track_path,
+                scale=float(self.get_parameter('adsb_scale').value),
+                time_scale=float(self.get_parameter('adsb_time_scale').value),
+                origin=np.array(self.get_parameter('adsb_origin').value),
+                min_height=float(self.get_parameter('adsb_min_height_m').value))
+            spec = self.wellclear
+            scenario_kwargs.update(
+                track=track,
+                keepout_m=spec.a if spec else 2.0 * self.cbf_safety_radius,
+                # Above this the helicopter is clear of every drone under
+                # its ceiling by height alone: nothing to shoot at.
+                conflict_height=(spec.ceiling + spec.b
+                                 if spec and np.isfinite(spec.ceiling) else 0.0),
+                speed_ratio=float(self.get_parameter('adsb_speed_ratio').value),
+                dodge_speed_factor=float(
+                    self.get_parameter('adsb_dodge_speed_factor').value),
+                track_gain=float(self.get_parameter('adsb_track_gain').value),
+                face_path=bool(self.get_parameter('adsb_face_path').value),
+                lane_before=np.array(self.get_parameter('adsb_lane_before').value),
+                lane_after=float(self.get_parameter('adsb_lane_after').value),
+                bearing_deg=np.array(self.get_parameter('adsb_bearing_deg').value),
+                altitude=np.array(self.get_parameter('adsb_avoider_altitude_m').value),
+                arrival_offset_s=np.array(
+                    self.get_parameter('adsb_arrival_offset_s').value),
+                area_margin=float(self.get_parameter('adsb_area_margin_m').value),
+                arrival_m=float(self.get_parameter('adsb_arrival_m').value),
+                response_lag_s=float(self.get_parameter('adsb_response_lag_s').value),
+                patience_s=float(self.get_parameter('adsb_patience_s').value),
+                spread=str(self.get_parameter('adsb_shot_spread').value).strip(),
+                # filled in below, once the seed is known
+                slot_phase=None,
+                shots_per_run=int(self.get_parameter('adsb_shots_per_run').value),
+                intruder_cbf_exempt=bool(
+                    self.get_parameter('adsb_intruder_cbf_exempt').value))
         # scenario_seed < 0: a different seed on every launch (random
         # scenarios and the patrol loop then differ from run to run); the
         # seed actually used is logged and published in the status snapshot,
@@ -885,6 +1122,9 @@ class SwarmCommander(Node):
             self.scenario_seed = int.from_bytes(os.urandom(3), 'big')
             self.get_logger().info(
                 f'scenario_seed < 0: drew seed {self.scenario_seed} for this run')
+        if scenario_name == 'adsb_replay':
+            # Consecutive seeds spread their shots evenly along the track.
+            scenario_kwargs['slot_phase'] = (self.scenario_seed * 0.6180339887498949) % 1.0
         self.scenario = make_scenario(
             scenario_name,
             num_drones=len(names),
@@ -965,13 +1205,15 @@ class SwarmCommander(Node):
                    else 'same loop every lap')
                 + f'), takes off at {sc.initial_positions()[-1].round(2).tolist()}; '
                 + '; '.join(
-                    f'{n} shuttles {r[0].round(2).tolist()} <-> {r[1].round(2).tolist()}'
+                    f'{n} flies ' + (' -> ' if sc.route_mode == 'loop' else ' <-> ').join(
+                        str(w.round(2).tolist()) for w in r)
+                    + (' -> back to the first' if sc.route_mode == 'loop' else '')
                     for n, r in zip(names[:-1], sc.avoider_routes))
                 + ('; departures timed onto the intruder'
                    if bool(self.get_parameter('patrol_intercept').value)
                    else '; plain shuttle')
                 + f' (2r keep-out = {2 * self.cbf_safety_radius:.2f} m); '
-                f'pause / resume / reseed [n] on '
+                f'pause / resume / home / reseed [n] on '
                 f'{self.get_parameter("patrol_command_topic").value}')
 
             def on_departure(i, goal, reason, _names=names):
@@ -982,6 +1224,66 @@ class SwarmCommander(Node):
             self.create_subscription(
                 String, str(self.get_parameter('patrol_command_topic').value),
                 self.patrol_callback, 10)
+
+        if scenario_name == 'adsb_replay':
+            sc = self.scenario
+            track = sc.track
+            source = track.meta.get('source', {})
+            stats = track.meta.get('stats', {})
+            self.get_logger().info(
+                f'adsb_replay: "{track.meta.get("title")}" '
+                f'({source.get("aircraft_type")} {source.get("icao_hex")}, '
+                f'{source.get("start_utc")}, {source.get("provider")}), '
+                f'{track.real_seconds(track.duration):.0f} s replayed in '
+                f'{track.duration:.0f} s at 1:{track.scale:g}; helicopter '
+                f'{stats.get("min_speed_kt")}-{stats.get("max_speed_kt")} kt '
+                f'(median {track.real_speed_kt(track.median_speed):.0f} kt = '
+                f'{track.median_speed:.2f} m/s here), '
+                f'{stats.get("min_agl_ft")}-{stats.get("max_agl_ft")} ft AGL; '
+                f'avoiders {track.real_speed_kt(sc.avoider_speed):.1f} kt = '
+                f'{sc.avoider_speed:.2f} m/s; seed {self.scenario_seed}; '
+                + '; '.join(
+                    f'{n} first shot from {s[-1]["start"]} at '
+                    f'{s[-1]["bearing_deg"]:+.0f} deg to the helicopter\'s heading'
+                    for n, s in zip(names[:-1], sc.info['shots']))
+                + f'; pause / resume / home on '
+                f'{self.get_parameter("patrol_command_topic").value}')
+
+            def on_shot(i, shot, _names=names):
+                self.get_logger().info(
+                    f'adsb_replay: {_names[i]} shot across the track at '
+                    f'{shot["cross"]} ({shot["bearing_deg"]:+.0f} deg to its '
+                    f'heading, timed {shot["offset_s"]:+.1f} s on the '
+                    f'helicopter, which is at '
+                    f'{track.real_feet(shot["intruder_height"] - track.origin[2]):.0f} ft there)')
+            sc.on_shot = on_shot
+            self.create_subscription(
+                String, str(self.get_parameter('patrol_command_topic').value),
+                self.patrol_callback, 10)
+        if self.wellclear is not None:
+            cap = getattr(self.scenario, 'speed_cap', None) or self.cbf_max_speed
+            wanted = float(self.get_parameter('cbf_intruder_lookahead_s').value)
+            if wanted < 0.0:
+                # Negative: that fraction of the avoiders' speed cap is the
+                # speed they are asked to leave the keep-out with (-0.8 ->
+                # look-ahead = smoothed radius / (0.8 x cap)).
+                self.wellclear = dataclasses.replace(
+                    self.wellclear,
+                    lookahead_s=self.wellclear.a / max(min(-wanted, 1.0) * cap, 1e-6))
+            spec = self.wellclear
+            self.get_logger().info(
+                f'well clear of intruders: {spec.radius:.2f} m horizontally or '
+                f'{spec.half_height:.2f} m vertically (smoothed x{spec.inflation:.2f}), '
+                f'reaching {spec.lookahead_s:.1f} s ahead (leave at '
+                f'{spec.exit_speed:.2f} m/s; speed cap {cap:.2f} m/s), alpha '
+                f'{spec.alpha:g}, look-ahead along the intruder {self.wellclear_prediction}, '
+                f'avoiders between {spec.floor:.2f} and {spec.ceiling:.2f} m')
+            if spec.exit_speed > 0.95 * cap:
+                self.get_logger().warn(
+                    f'cbf_intruder_lookahead_s = {spec.lookahead_s:g} s asks the '
+                    f'avoiders to leave the keep-out at {spec.exit_speed:.2f} m/s, '
+                    f'at or above their {cap:.2f} m/s cap: raise it to at least '
+                    f'{spec.a / max(0.8 * cap, 1e-6):.1f} s')
 
         state_tmpl = str(self.get_parameter('state_topic_template').value)
         default_cmd_tmpl = str(
@@ -1230,13 +1532,14 @@ class SwarmCommander(Node):
         'fence_keep_in_gain': 'fence_keep_in_gain',
         'fence_brake_accel_mps2': 'fence_brake_accel',
         'fence_margin_m': 'fence_margin',
+        'sim_velocity_lead_s': 'sim_velocity_lead',
     }
     # Must stay > 0 (1/gain is the envelope's lag; 0 would divide by it;
     # a zero stick cap or profile acceleration would freeze the drone).
     POSITIVE_PARAMS = CBF_PARAMS + ('fence_keep_in_gain', 'teleop_max_speed_mps',
                                     'goal_accel_mps2')
     # Must be finite and >= 0 (0 = no exponential tail into the goal).
-    NON_NEGATIVE_PARAMS = ('goal_settle_s',)
+    NON_NEGATIVE_PARAMS = ('goal_settle_s', 'sim_velocity_lead_s')
     # Applied through the scenario (its speeds / go-to-goal tracker).
     _SCENARIO_PARAMS = ('scenario_speed_mps', 'goal_accel_mps2', 'goal_settle_s',
                         'goal_velocity_only_settle_s')
@@ -1399,6 +1702,8 @@ class SwarmCommander(Node):
                 'keep_in_gain': self.fence_keep_in_gain,
                 'brake_accel_mps2': self.fence_brake_accel,
                 'margin_m': self.fence_margin,
+                'ceiling_m': self.fence_ceiling if self.fence_ceiling > 0.0 else None,
+                'ceiling_exempt': sorted(self.fence_ceiling_exempt),
             },
             'teleop_fence': {
                 'enabled': self.teleop_fence_enabled,
@@ -1412,6 +1717,26 @@ class SwarmCommander(Node):
                 'external_velocity_gain': self.cbf_external_velocity_gain,
                 'active': list(self._cbf_active_names),
                 'emergency': self._cbf_emergency,
+                'speed_cap_mps': round(float(getattr(self, '_speed_cap',
+                                                     self.cbf_max_speed)), 3),
+                # Well clear of intruders (None = spheres only): the
+                # cylinder, its smoothed size, and the rows of the last tick
+                # (h < 0: inside the look-ahead keep-out).
+                'wellclear': None if self.wellclear is None else {
+                    'radius_m': self.wellclear.radius,
+                    'half_height_m': self.wellclear.half_height,
+                    'lookahead_s': self.wellclear.lookahead_s,
+                    'alpha': self.wellclear.alpha,
+                    'power': self.wellclear.power,
+                    'prediction': self.wellclear_prediction,
+                    'smooth_radius_m': round(self.wellclear.a, 3),
+                    'smooth_half_height_m': round(self.wellclear.b, 3),
+                    'floor_m': (self.wellclear.floor
+                                if np.isfinite(self.wellclear.floor) else None),
+                    'ceiling_m': (self.wellclear.ceiling
+                                  if np.isfinite(self.wellclear.ceiling) else None),
+                    'rows': list(self._wellclear_rows),
+                },
             },
             # Live speed / tracking gains (RUNTIME_PARAMS). The panel's gain
             # row reads them from here; safe_teleop mirrors
@@ -1678,18 +2003,29 @@ class SwarmCommander(Node):
     # ------------------------------------------------------------------
 
     def patrol_callback(self, msg: String):
-        """patrol: "pause", "resume", "reseed" or "reseed <n>"."""
+        """patrol / adsb_replay: "pause", "resume", "home"; patrol also
+        "reseed" or "reseed <n>"."""
         words = msg.data.strip().split()
         sc = self.scenario
-        if not words or not hasattr(sc, 'reseed'):
+        if not words or not hasattr(sc, 'go_home'):
             return
         cmd = words[0].lower()
+        if cmd == 'reseed' and not hasattr(sc, 'reseed'):
+            self.get_logger().warn(
+                f'{self.scenario_name}: no reseed here; relaunch with scenario_seed:=<n>')
+            return
         if cmd == 'pause':
             sc.paused = True
-            self.get_logger().info('patrol: paused (intruder holds, avoiders stay put)')
+            self.get_logger().info(
+                f'{self.scenario_name}: paused (intruder holds, avoiders stay put)')
         elif cmd == 'resume':
             sc.paused = False
-            self.get_logger().info('patrol: resumed')
+            self.get_logger().info(f'{self.scenario_name}: resumed')
+        elif cmd == 'home':
+            sc.go_home()
+            self.get_logger().info(
+                f'{self.scenario_name}: going home — every drone back to its takeoff '
+                'point (then ~/land comes down where it went up); ~/start runs it again')
         elif cmd == 'reseed':
             try:
                 seed = int(words[1]) if len(words) > 1 \
@@ -1703,7 +2039,8 @@ class SwarmCommander(Node):
                 f'patrol: reseeded with {seed} — new loop from the next waypoints on')
         else:
             self.get_logger().warn(
-                f'patrol: unknown command "{msg.data}" (pause | resume | reseed [n])')
+                f'patrol: unknown command "{msg.data}" '
+                '(pause | resume | home | reseed [n])')
 
     def handle_takeoff(self, request, response):
         # Refuse BEFORE touching any drone: a twin commander is publishing
@@ -1905,6 +2242,10 @@ class SwarmCommander(Node):
         if drone.role == 'teleop' and self.teleop_fence_enabled:
             return self.teleop_fence_min, self.teleop_fence_max
         if self.fence_enabled and self.fence_behavior == 'keep_in':
+            if self.fence_ceiling > 0.0 and drone.name not in self.fence_ceiling_exempt:
+                high = self.fence_max.copy()
+                high[2] = min(high[2], self.fence_ceiling)
+                return self.fence_min, high
             return self.fence_min, self.fence_max
         return None
 
@@ -2197,8 +2538,15 @@ class SwarmCommander(Node):
                 nominal[i] = np.array([0.0, 0.0, -self.land_speed])
             elif d.state == FlightState.ASCEND:
                 error = d.hold_target - d.position
+                target = d.hold_target
+                climb_to = min(self.takeoff_climb_first, float(d.hold_target[2]))
+                if self.takeoff_climb_first > 0.0 \
+                        and d.position[2] < climb_to - self.arrival_threshold \
+                        and float(np.linalg.norm(error[:2])) > self.arrival_threshold:
+                    # Straight up first; sideways once it is off the ground.
+                    target = np.array([d.position[0], d.position[1], climb_to])
                 nominal[i] = seek_velocity(
-                    self.profile_point(d)[None], d.hold_target[None],
+                    self.profile_point(d)[None], target[None],
                     self.takeoff_speed, self.scenario.tracker.accel,
                     self.scenario.velocity_only_settle)[0]
                 if np.linalg.norm(error) < self.arrival_threshold:
@@ -2243,18 +2591,78 @@ class SwarmCommander(Node):
         # measured velocity (set above). Filtering an obstacle would push it
         # back from the conflict instead of letting it force the others to
         # yield — worse, the pushed-back command would never be executed.
+        exempt_cap = (self.cbf_exempt_max_speed if self.cbf_exempt_max_speed > 0.0
+                      else self.cbf_max_speed)
         for i in exempt_rows:
             speed = np.linalg.norm(nominal[i])
-            if speed > self.cbf_max_speed:
-                nominal[i] *= self.cbf_max_speed / speed
+            if speed > exempt_cap:
+                nominal[i] *= exempt_cap / speed
             fixed_rows[i] = True
-        result = filter_velocities(
-            nominal, positions,
-            safety_radius=self.cbf_safety_radius,
-            max_speed=self.cbf_max_speed,
-            alpha=self.cbf_alpha,
-            fixed=fixed_rows,
-        )
+        # Speed cap of the drones the filter may move: the scenario's own
+        # while it runs one (adsb_replay: a fifth of the helicopter's
+        # speed), the transit cap outside a mission and on the way home.
+        scenario_cap = (getattr(self.scenario, 'speed_cap', None)
+                        if self.mission_active else None)
+        homing = self.mission_active and bool(getattr(self.scenario, 'homing', False))
+        if scenario_cap:
+            speed_cap = float(scenario_cap)
+        elif (not self.mission_active or homing) and self.cbf_transit_max_speed > 0.0:
+            speed_cap = self.cbf_transit_max_speed
+        else:
+            speed_cap = self.cbf_max_speed
+        self._speed_cap = speed_cap
+        # Turn rate of every fixed row, from how its velocity swings: what
+        # the well-clear barrier predicts the intruder's path with.
+        turn_rates = {}
+        for i in np.flatnonzero(fixed_rows):
+            d = tracked[i]
+            course = float(np.arctan2(nominal[i][1], nominal[i][0]))
+            moving = float(np.hypot(nominal[i][0], nominal[i][1])) > 0.2
+            if moving and d.course is not None:
+                rate = wrap_angle(course - d.course) / max(self.control_dt, 1e-3)
+                d.turn_rate += (float(np.clip(rate, -2.0, 2.0)) - d.turn_rate) \
+                    * min(1.0, self.control_dt / 0.4)
+            elif not moving:
+                d.turn_rate = 0.0
+            d.course = course if moving else None
+            turn_rates[int(i)] = d.turn_rate
+        self._wellclear_rows = []
+        if self.wellclear is not None and fixed_rows.any():
+            # Intruders are the fixed rows that are in the air.
+            intruders = [int(i) for i in np.flatnonzero(fixed_rows)
+                         if i in exempt_rows or tracked[i].role == 'external']
+            predictors = {}
+            if self.wellclear_prediction == 'path' and self.mission_active \
+                    and hasattr(self.scenario, 'intruder_path'):
+                for i in intruders:
+                    path = self.scenario.intruder_path(
+                        self.drones.index(tracked[i]), positions[i])
+                    if path is not None:
+                        predictors[i] = path
+            result, rows = filter_velocities_wellclear(
+                nominal, positions,
+                safety_radius=self.cbf_safety_radius,
+                max_speed=speed_cap,
+                alpha=self.cbf_alpha,
+                fixed=fixed_rows,
+                intruders=intruders,
+                spec=self.wellclear,
+                turn_rates=turn_rates,
+                predictors=predictors,
+            )
+            self._wellclear_rows = [
+                {'avoider': tracked[r['avoider']].name,
+                 'intruder': tracked[r['intruder']].name,
+                 'h': round(r['h'], 3), 's': round(r['s'], 2),
+                 'relaxed': bool(r['relaxed'])} for r in rows]
+        else:
+            result = filter_velocities(
+                nominal, positions,
+                safety_radius=self.cbf_safety_radius,
+                max_speed=speed_cap,
+                alpha=self.cbf_alpha,
+                fixed=fixed_rows,
+            )
         safe = result.velocities
         if result.used_emergency_stop:
             self.get_logger().warn(
@@ -2419,7 +2827,17 @@ class SwarmCommander(Node):
             msg = TwistStamped()
             msg.header.stamp = now.to_msg()
             msg.header.frame_id = 'map'
-            vx, vy = float(velocity[0]), float(velocity[1])
+            sent = velocity
+            if drone.mode == 'sim' and self.sim_velocity_lead > 0.0:
+                # Lead: push the command ahead by how fast it is changing.
+                rate = (velocity - drone.published) / max(self.control_dt, 1e-3)
+                drone.command_rate = 0.5 * drone.command_rate + 0.5 * rate
+                lead = self.sim_velocity_lead * drone.command_rate
+                size = float(np.linalg.norm(lead))
+                if size > self.sim_velocity_lead_max > 0.0:
+                    lead *= self.sim_velocity_lead_max / size
+                sent = velocity + lead
+            vx, vy = float(sent[0]), float(sent[1])
             if drone.mode == 'sim' and self.sim_velocity_frame == 'body':
                 # ENU -> the drone's yaw frame (what MAV_FRAME_BODY_NED means).
                 yaw = yaw_of(drone.orientation)
@@ -2428,7 +2846,7 @@ class SwarmCommander(Node):
                 msg.header.frame_id = 'base_link'
             msg.twist.linear.x = vx
             msg.twist.linear.y = vy
-            msg.twist.linear.z = float(velocity[2])
+            msg.twist.linear.z = float(sent[2])
             msg.twist.angular.z = float(yaw_rate)
         drone.cmd_pub.publish(msg)
         drone.applied = velocity.copy()
@@ -2568,6 +2986,14 @@ class SwarmCommander(Node):
             keepout.scale.x = keepout.scale.y = keepout.scale.z = \
                 2.0 * self.cbf_safety_radius
             keepout.color = ColorRGBA(r=r, g=g, b=b, a=0.12)
+            if self.wellclear is not None and self.mission_active and (
+                    di in self.scenario.cbf_exempt_indices
+                    or d.name in self.cbf_exempt_names or d.role == 'external'):
+                # An intruder: its keep-out is the well-clear cylinder.
+                keepout.type = Marker.CYLINDER
+                keepout.scale.x = keepout.scale.y = 2.0 * self.wellclear.radius
+                keepout.scale.z = 2.0 * self.wellclear.half_height
+                keepout.color = ColorRGBA(r=r, g=g, b=b, a=0.14)
             arr.markers.append(keepout)
 
             label = Marker()

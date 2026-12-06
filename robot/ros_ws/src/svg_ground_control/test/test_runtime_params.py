@@ -143,6 +143,9 @@ def test_status_is_json_and_reports_gains_and_drones() -> None:
         assert decoded["cbf"] == {
             "alpha": 3.0, "safety_radius_m": 0.6, "max_speed_mps": 1.1,
             "external_velocity_gain": 1.0, "active": [], "emergency": False,
+            # additive: the cap in force this tick, and the well-clear filter
+            # (None unless cbf_intruder_radius_m > 0)
+            "speed_cap_mps": 1.1, "wellclear": None,
         }
         # The speed / tracking gains the panel's gain row edits, and the
         # stick cap safe_teleop mirrors, are reported next to the CBF gains.

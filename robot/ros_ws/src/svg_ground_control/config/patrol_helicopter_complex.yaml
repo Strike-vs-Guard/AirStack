@@ -1,0 +1,217 @@
+# SVG ground control — PATROL demo, COMPLEX trajectories (3 drones, SIMULATION).
+#
+# The same scenario, speeds, CBF settings, AGL floor and forest as
+# patrol_helicopter.yaml -- read that file for what every parameter does --
+# with harder geometry:
+#
+# drone_3 (helicopter, intruder)  a FIGURE-EIGHT patrol in 3-D: two lobes, north
+#     and south of the centre, crossing itself there 1.6 m apart in height
+#     (12.8 m on one pass, 11.2 m on the other), every waypoint moved at
+#     random each lap. It never yields.
+# drone_1, drone_2 (avoiders)     each flies a TRIANGULAR CIRCUIT of three
+#     waypoints (patrol_avoider_route_points: 3, patrol_avoider_route_mode:
+#     loop) instead of a straight lane: drone_1 round the south lobe, drone_2
+#     round the north one, with one corner of each circuit at another height
+#     (12.6 m / 11.4 m). Every leg is timed onto the helicopter's flank; the
+#     CBF alone resolves it, in 3-D, above the 10 m AGL floor.
+#
+#   ros2 launch svg_ground_control ground_control.launch.py \
+#       config:=$(ros2 pkg prefix svg_ground_control)/share/svg_ground_control/config/patrol_helicopter_complex.yaml \
+#       use_mocap:=false use_led:=false scenario_seed:=-1 record_bag:=true bag_prefix:=patrol_complex
+#   python3 src/svg_ground_control/scripts/patrol_runs.py --runs 8 --video --prefix patrol_complex \
+#       --config $(ros2 pkg prefix svg_ground_control)/share/svg_ground_control/config/patrol_helicopter_complex.yaml
+#
+# Isaac side: exactly as for patrol_helicopter.yaml (experiment.md A7) -- the
+# takeoff points are in the same clearing.
+#
+# Measured in the sim, 8 runs (seeds 101-108, ~80 s each): 126 legs, 55
+# passes, closest 1.06 m; 5 of the 55 were 1-4 cm inside the 1.10 m keep-out
+# (1.06-1.09 m), every one of them with the helicopter 0.7-1.0 m straight
+# above or below the avoider -- the sim drones dodge slower vertically than
+# sideways. Widest sidestep 1.0 m, altitude 10.68-13.33 m (floor 10 m).
+# The level demo (patrol_helicopter.yaml) had none inside in 107 passes.
+
+swarm_commander:
+  ros__parameters:
+    # patrol requires this ordering: [avoider, ..., avoider, intruder]
+    drone_names: ["drone_1", "drone_2", "drone_3"]
+    drone_modes: "sim,sim,sim"
+    teleop_drones: ""
+    external_drones: ""
+    cbf_exempt_drones: ""        # the scenario exempts its intruder itself
+                                 # (patrol_intruder_cbf_exempt below)
+
+    scenario: "patrol"
+    # Avoider cruise speed (m/s). Live: ros2 param set /swarm_commander scenario_speed_mps X
+    scenario_speed_mps: 2.4
+    # Seed of the patrol loop. -1 = a new seed on every launch (logged as
+    # "patrol: seed N" and published in /svg/commander_status), so runs
+    # differ; a number repeats that exact loop. Launch arg: scenario_seed:=N
+    scenario_seed: -1
+    goal_accel_mps2: 3.0
+    goal_settle_s: 0.3
+    goal_lead_m: 2.0
+    goal_velocity_only_settle_s: 1.0
+    # Everything the scenario flies to must be inside this box (waypoints
+    # are clamped into it after the jitter).
+    arena_low: [-3.6, -4.0, 10.5]
+    arena_high: [4.6, 4.0, 14.0]
+
+    # SIM ONLY: each PX4 SITL reports in its own spawn frame; these are the
+    # spawn points of svg_multi_drone_single_domain.py for 3 drones.
+    drone_position_offsets: [-2.0, 0.0, 0.0,
+                              0.0, 0.0, 0.0,
+                              2.0, 0.0, 0.0]
+
+    # ---- The intruder's patrol: a 3-D figure-eight (ENU, m) -------------------
+    # x = 0.5 + 1.9 sin(2t), y = 3.0 sin(t), z = 12 + 0.8 cos(t), eight points:
+    # round the north lobe, down through the centre, round the south lobe and
+    # back up through the centre -- 1.6 m above where it went down. The first
+    # point (the centre, high) is its takeoff point, over the clearing.
+    patrol_waypoints: [ 0.50,  0.00, 12.80,
+                        2.40,  2.12, 12.57,
+                        0.50,  3.00, 12.00,
+                       -1.40,  2.12, 11.43,
+                        0.50,  0.00, 11.20,
+                        2.40, -2.12, 11.43,
+                        0.50, -3.00, 12.00,
+                       -1.40, -2.12, 12.57]
+    patrol_jitter_m: [0.4, 0.4, 0.15]
+    patrol_rejitter_each_lap: true      # false = the same random loop every lap
+    patrol_intruder_speed_mps: 1.8      # along the loop; 0 = scenario_speed_mps
+    patrol_lateral_accel_mps2: 2.5      # slow down in bends tighter than v^2/this
+    patrol_track_gain: 1.0              # pull onto the moving carrot (1/s)
+    patrol_face_path: true              # nose along the direction of travel
+    patrol_intruder_cbf_exempt: true    # keep true: the avoiders do all the yielding
+
+    # ---- The avoiders' circuits ---------------------------------------------
+    # Three waypoints each, flat [ax,ay,az, bx,by,bz, cx,cy,cz], flown round
+    # and round (loop): takeoff at A (in the clearing), A -> B across the
+    # lobe, B -> C and C -> A round its far side. drone_1 has the south lobe
+    # and climbs to 12.6 m at C; drone_2 has the north lobe and drops to
+    # 11.4 m at C. The two circuits stay 2.4 m apart or more.
+    patrol_avoider_route_points: 3
+    patrol_avoider_route_mode: "loop"
+    patrol_avoider_routes: [-3.2, -1.4, 12.0,    4.2, -1.0, 12.0,    0.5, -3.6, 12.6,
+                            -3.2,  1.5, 12.0,    4.2,  1.1, 12.0,    0.5,  3.6, 11.4]
+    patrol_intercept: true          # leave an end when that meets the intruder
+    patrol_intercept_miss_m: 0.35   # ...within this distance, as predicted,
+    # ...measured HORIZONTALLY, the two within 0.8 m in height. The patrol and
+    # the circuits change altitude here, so a 3-D near-miss almost never lines
+    # up (first test flight: every departure a timeout), while a crossing
+    # 0.5 m above or below the helicopter is still inside the 1.1 m keep-out.
+    patrol_intercept_miss_z_m: 0.8
+    # ...and only where the avoider's leg really CROSSES the helicopter's
+    # path (>= 40 deg from parallel and from head-on). Two sides of each
+    # circuit run along the figure-eight; timed "just behind" the helicopter
+    # there, the avoider did not cross behind it but tailgated it, pressing
+    # on the keep-out from the rear (test flights: 0.81-1.05 m, every time).
+    patrol_intercept_min_crossing_deg: 40.0
+    # ...of the point the intruder passed this long ago. 0 aims dead on: the
+    # avoider then arrives in FRONT of an obstacle that never yields and is
+    # pushed along ahead of it for 3-4 m. ~1 m behind it meets the flank
+    # (the CBF still has to act) and is turned behind the helicopter. It is
+    # a TIME: at 1.8 m/s, 0.6 s = 1.1 m (the 1.0 m/s demo used 1.0 s; keep
+    # speed x time around 1 m).
+    patrol_intercept_behind_s: 0.6
+    patrol_dwell_s: 1.5             # wait at least this long at an end
+    patrol_max_wait_s: 6.0          # ...and at most this, then go anyway -- half
+                                    # a lap of the eight. (A leg predicted to run
+                                    # alongside the helicopter waits up to twice
+                                    # that; with 12 s the avoiders stood parked
+                                    # for up to 24 s.)
+    patrol_arrival_m: 0.35
+    patrol_response_lag_s: 0.5      # time to get going (sim/MAVROS ~0.5 s)
+
+    hover_positions: [0.0, 0.0, 1.2, 0.0, 0.0, 1.2, 0.0, 0.0, 1.2]  # unused by patrol
+
+    state_topic_template: "/{name}/odometry_conversion/odometry"
+    teleop_topic_template: "/svg/{name}/teleop_command"
+
+    control_rate_hz: 20.0
+    state_timeout_s: 0.5
+    teleop_timeout_s: 0.5
+
+    hover_kp: 1.0
+    arrival_threshold_m: 0.2
+    land_speed_mps: 1.5       # 12 m to come down
+    takeoff_speed_mps: 2.0    # ...and to climb: ~7 s
+    hold_lead_m: 0.2
+    land_complete_altitude_m: 0.15
+
+    # ---- CBF ------------------------------------------------------------------
+    # A sim drone follows a bare velocity command ~0.6 s late. Left like
+    # that, the filter has to act EARLY (alpha 1.0) to keep the keep-out at
+    # these speeds, and an avoider is then carried 3-5 m off its lane, across
+    # the other lane: tangled trajectories. sim_velocity_lead_s (below) makes
+    # the sim drones agile enough to use a sharper filter instead. Measured
+    # in the sim at 2.4 m/s avoiders / 1.8 m/s helicopter, 60 s each
+    # (closest pass / passes inside the 1.1 m keep-out / widest sidestep):
+    #   lead 0    alpha 1.0   1.36 m / 0 / 3.3-4.8 m   <- safe but tangled
+    #   lead 0    alpha 1.5   0.89 m / 3 / --
+    #   lead 0.4  alpha 1.5   1.13 m / 0 / 2.4 m
+    #   lead 0.6  alpha 2.0   1.18 m / 0 / 1.5 m   (a full 80 s run: 1.01 m / 2)
+    #   lead 0.8  alpha 2.0   1.16 m / 0 / 1.5 m
+    #   lead 0.6  alpha 2.5   0.93 m / 5 / 2.3 m   (0.8: 0.88 m / 4)
+    #   lead 0.8  alpha 1.7   1.27 m / 0 / 1.5 m   <- this config (80 s, seed 101)
+    # i.e. alpha 2.0 is the edge for this vehicle and 2.5 is too late; 1.7
+    # keeps a margin.
+    cbf_safety_radius_m: 0.55    # keep-out sphere per drone: pairs stay 2r = 1.1 m apart
+    cbf_max_speed_mps: 4.0       # how fast an avoider may dodge
+    # 1.4 here, not the 1.7 of the level demo: the passes that came closest
+    # in the test flights (1.07-1.08 m at alpha 1.7) were the helicopter going
+    # 0.7-1.0 m straight overhead, where the only way out is up or down and
+    # the sim drones are slower vertically than sideways.
+    cbf_alpha: 1.4               # LOWER = yield earlier and gentler
+    teleop_max_speed_mps: 1.2
+
+    # ---- Visualization ------------------------------------------------------
+    helicopter_drones: "drone_3"       # helicopter mesh + spinning rotor
+    # Sim drones turn toward the scenario's heading (yaw-rate P gain, 1/s);
+    # real drones get the heading in their setpoint and ignore this.
+    velocity_heading_kp: 1.5
+    velocity_heading_max_rate_rps: 1.0
+    # The sim interface flies a velocity command in the drone's yaw frame, so
+    # a yawing sim drone needs its ENU command rotated first (the commander
+    # refuses velocity_heading_kp > 0 without this).
+    sim_velocity_command_frame: "body"
+    # Lead on the sim drones' velocity command (s): cancels most of their
+    # ~0.6 s velocity lag, which is what allows the higher cbf_alpha above.
+    # Sim only: real drones fly the trajectory output, which has its own
+    # feedforward, and never see this.
+    sim_velocity_lead_s: 0.8
+    sim_velocity_lead_max_mps: 1.5
+
+    # Geofence (keep_in): the lab's box, so the same geometry flies for real.
+    fence_enabled: true
+    fence_behavior: "keep_in"
+    fence_brake_accel_mps2: 2.0   # bare velocity setpoint (sim): brake 2, gain 0.7
+    fence_keep_in_gain: 0.7
+    fence_margin_m: 0.0
+    # AGL FLOOR: the fence's lower z is a protected floor 10 m above the
+    # ground, 1.5 m over the tallest tree (8.5 m). keep_in clips every flying
+    # (ACTIVE) drone's downward command so it cannot descend below it and
+    # pushes it back up if it is under -- so while avoiding the helicopter a
+    # drone may sidestep or climb, never dive into the trees. Takeoff and
+    # landing pass through it on purpose (the fence only watches ACTIVE
+    # drones). 0.0 = no floor above the ground.
+    fence_min: [-4.5, -5.2, 10.0]
+    fence_max: [5.5, 5.0, 16.0]
+
+# Forest on /svg/viz/scenery (RViz / Foxglove). Visual only. The trees (up to
+# 8.5 m) stand everywhere EXCEPT a small clearing -- clear_low..clear_high
+# grown by margin_m -- that holds the spawn points and the takeoff points, so
+# the drones climb out of it and, after `home`, land back into it; the patrol
+# itself is flown over the canopy. Isaac draws the same forest with
+#   SVG_SCENERY=forest SVG_FOREST_CLEAR=-3.6,-1.8,2.8,1.8 SVG_FOREST_COUNT=220
+# (same seed; keep the three in step with this block).
+forest_scenery:
+  ros__parameters:
+    seed: 11
+    clear_low: [-3.6, -1.8]
+    clear_high: [2.8, 1.8]
+    margin_m: 1.2
+    extent_m: 22.0
+    tree_count: 220
+    draw_ground: true
+    republish_s: 5.0
