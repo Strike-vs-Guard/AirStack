@@ -80,8 +80,12 @@ def read_bag(path: str) -> dict:
     missing = topics - set(types)
     if missing:
         raise RuntimeError(f'{path}: no {", ".join(sorted(missing))} in the bag')
-    reader.set_filter(rosbag2_py.StorageFilter(topics=sorted(topics)))
-    classes = {name: get_message(types[name]) for name in topics}
+    scenery = '/svg/viz/scenery'              # optional: the forest backdrop
+    wanted = sorted(topics | ({scenery} & set(types)))
+    reader.set_filter(rosbag2_py.StorageFilter(topics=wanted))
+    classes = {name: get_message(types[name]) for name in wanted}
+    tree_top = 0.0                            # height of the tallest tree drawn (m)
+    scenery_read = False
 
     marker_t, marker_xyz = [], []          # body markers: (t, {id: xyz})
     status = []                            # (t, dict)
@@ -90,6 +94,13 @@ def read_bag(path: str) -> dict:
     while reader.has_next():
         topic, data, stamp = reader.read_next()
         t = stamp * 1e-9
+        if topic == scenery:
+            if not scenery_read:              # it is re-sent unchanged: read it once
+                scenery_read = True
+                for m in deserialize_message(data, classes[topic]).markers:
+                    if m.ns == 'trees' and m.points:
+                        tree_top = max(tree_top, max(p.z for p in m.points))
+            continue
         msg = deserialize_message(data, classes[topic])
         if topic == '/svg/viz/markers':
             row = {}
@@ -141,11 +152,19 @@ def read_bag(path: str) -> dict:
             for n in cbf[j][1]:
                 if n in names:
                     cbf_on[k, names.index(n)] = True
-    routes = np.array(info.get('avoider_routes', []), dtype=float).reshape(-1, 2, 3)
+    routes = np.array(info.get('avoider_routes', []), dtype=float)
+    if routes.ndim != 3:                    # no routes (or an old flat list)
+        routes = routes.reshape(-1, 2, 3)
     return {
         'path': os.path.abspath(path), 'label': os.path.basename(os.path.normpath(path)),
         'names': names, 'intruder': intruder, 'radius': radius,
         'seed': first.get('scenario_seed'), 'scenario': first.get('scenario', '?'),
+        # t0: bag (wall-clock) time of the first mission sample, so the tracks
+        # can be lined up with anything else stamped by the wall clock (the
+        # Isaac frames of make_patrol_video.py).
+        't0': float(t[0]),
+        'tree_top': float(tree_top),
+        'route_mode': str(info.get('route_mode', 'shuttle')),
         't': t - t[0], 'xyz': xyz, 'cbf': cbf_on, 'routes': routes,
         'fence': fence if fence is not None else np.zeros((0, 3)),
         'modes': [d.get('mode', '?') for d in first['drones']],
@@ -157,12 +176,14 @@ def load_run(path: str, refresh: bool = False) -> dict:
     if os.path.exists(cache) and not refresh:
         z = np.load(cache, allow_pickle=False)
         meta = json.loads(str(z['meta']))
-        run = {k: z[k] for k in ('t', 'xyz', 'cbf', 'routes', 'fence')}
-        run.update(meta)
-        return run
+        if all(k in meta for k in ('t0', 'tree_top', 'route_mode')):   # older caches are re-read
+            run = {k: z[k] for k in ('t', 'xyz', 'cbf', 'routes', 'fence')}
+            run.update(meta)
+            return run
     run = read_bag(path)
     meta = {k: run[k] for k in ('path', 'label', 'names', 'intruder', 'radius',
-                                'seed', 'scenario', 'modes')}
+                                'seed', 'scenario', 'modes', 't0', 'tree_top',
+                                'route_mode')}
     try:
         np.savez_compressed(cache, t=run['t'], xyz=run['xyz'], cbf=run['cbf'],
                             routes=run['routes'], fence=run['fence'],
@@ -199,39 +220,38 @@ def encounters(run: dict) -> list:
 
 
 def legs(run: dict, i: int, slot: int, end_radius: float = 0.45) -> list:
-    """An avoider's flight cut into legs, end to end of its route.
+    """An avoider's flight cut into legs, waypoint to waypoint of its route.
 
-    Each leg is a dict with ``s`` = the distance made good along the route
-    from the end it LEFT (so A -> B and B -> A legs both run 0 -> L) and
-    ``e`` = the signed horizontal distance off the route (m, + = to the left
-    of the direction of travel). A leg starts when the drone was last within
-    ``end_radius`` of one end and stops when it first is within it of the
-    other.
+    Each leg is a dict with ``s`` = the distance made good along the straight
+    line from the waypoint it LEFT to the one it reached (so every leg runs
+    0 -> L, whichever way it was flown), ``e`` = the signed horizontal
+    distance off that line (m, + = to the left of the direction of travel),
+    ``segment`` = the two waypoint indices and ``forward`` = True when the
+    second index is the higher one (A -> B rather than B -> A on a 2-point
+    lane). A leg starts when the drone was last within ``end_radius`` of a
+    waypoint and stops when it first is within it of a different one.
     """
     if slot >= len(run['routes']):
         return []
-    a, b = run['routes'][slot]
-    axis = (b - a)[:2]
-    length = float(np.linalg.norm(axis))
-    if length < 1e-6:
-        return []
-    axis /= length
-    left = np.array([-axis[1], axis[0]])
+    points = np.asarray(run['routes'][slot], dtype=float)
     xy = run['xyz'][:, i, :2]
-    rel = xy - a[:2]
-    s, e = rel @ axis, rel @ left
-    zone = np.zeros(len(s), dtype=int)
-    zone[np.linalg.norm(xy - a[:2], axis=1) < end_radius] = -1
-    zone[np.linalg.norm(xy - b[:2], axis=1) < end_radius] = 1
-    out, last_k, last_zone = [], None, 0
-    for k in np.flatnonzero(zone):
+    zone = np.full(len(xy), -1, dtype=int)
+    for w, p in enumerate(points):
+        zone[np.linalg.norm(xy - p[:2], axis=1) < end_radius] = w
+    out, last_k, last_zone = [], None, -1
+    for k in np.flatnonzero(zone >= 0):
         z = int(zone[k])
-        if last_zone != 0 and z != last_zone and k > last_k + 1:
-            forward = z == 1
-            leg_s = s[last_k:k + 1] if forward else length - s[last_k:k + 1]
-            leg_e = e[last_k:k + 1] if forward else -e[last_k:k + 1]
-            out.append({'s': leg_s, 'e': leg_e, 'cbf': run['cbf'][last_k:k + 1, i],
-                        'forward': forward})
+        if last_zone >= 0 and z != last_zone and k > last_k + 1:
+            a, b = points[last_zone, :2], points[z, :2]
+            axis = b - a
+            length = float(np.linalg.norm(axis))
+            if length > 1e-6:
+                axis /= length
+                left = np.array([-axis[1], axis[0]])
+                rel = xy[last_k:k + 1] - a
+                out.append({'s': rel @ axis, 'e': rel @ left,
+                            'cbf': run['cbf'][last_k:k + 1, i],
+                            'segment': (last_zone, z), 'forward': z > last_zone})
         last_k, last_zone = k, z
     return out
 
@@ -296,11 +316,13 @@ def _map_frame(ax, runs: list):
         ax.text(lo[0] + 0.1, hi[1] - 0.12, 'geofence', color=INK_3, fontsize=8,
                 va='top')
         pts = np.vstack([pts, lo[:2], hi[:2]])
+    closed = run.get('route_mode', 'shuttle') == 'loop'
     for slot, route in enumerate(run['routes']):
-        ax.plot(route[:, 0], route[:, 1], color=INK_3, lw=1.0, ls=(0, (4, 3)),
+        line = np.vstack([route, route[:1]]) if closed and len(route) > 2 else route
+        ax.plot(line[:, 0], line[:, 1], color=INK_3, lw=1.0, ls=(0, (4, 3)),
                 zorder=2)
-        for end, tag in zip(route, ('A', 'B')):
-            ax.text(end[0], end[1], f' {tag}{slot + 1}', color=INK_2, fontsize=8,
+        for k, end in enumerate(route):
+            ax.text(end[0], end[1], f' {chr(65 + k)}{slot + 1}', color=INK_2, fontsize=8,
                     va='center', zorder=6)
     pad = 0.4
     ax.set_xlim(pts[:, 0].min() - pad, pts[:, 0].max() + pad)
@@ -322,7 +344,7 @@ def _legend_handles(run: dict, with_cbf: bool = True) -> list:
         handles.append(Line2D([], [], color=INK_2, lw=5, alpha=0.45,
                               label='thick = CBF correcting that drone'))
     handles.append(Line2D([], [], color=INK_3, lw=1, ls=(0, (4, 3)),
-                          label='avoider route (nominal, A ↔ B)'))
+                          label='avoider route (nominal)'))
     return handles
 
 
@@ -416,6 +438,19 @@ def plot_run(run: dict, out: str) -> dict:
         ax3.plot(run['t'], run['xyz'][:, i, 2], color=colours[i], lw=2.0)
     z = run['xyz'][:, :, 2]
     ax3.set_ylim(0.0, max(2.5, float(z.max()) + 0.3))
+    floor = float(run['fence'][0][2]) if len(run['fence']) else 0.0
+    if floor > 0.0:                       # the geofence's protected AGL floor
+        ax3.set_ylim(0.0, max(2.5, float(z.max()) + 0.3, 1.25 * floor))
+        ax3.axhspan(0.0, floor, color=LIMIT, alpha=0.10, lw=0)
+        ax3.axhline(floor, color=LIMIT, lw=1.2)
+        ax3.text(run['t'][-1], floor - 0.04 * ax3.get_ylim()[1],
+                 f'AGL floor {floor:.1f} m — protected, lowest flown {float(z.min()):.2f} m ',
+                 color=INK, fontsize=8.5, va='top', ha='right')
+        tree_top = float(run.get('tree_top', 0.0))
+        if 0.0 < tree_top < floor:
+            ax3.axhline(tree_top, color=INK_3, lw=1.0, ls=(0, (4, 3)))
+            ax3.text(0.0, tree_top, f' tallest tree {tree_top:.1f} m', color=INK_2,
+                     fontsize=8.5, va='bottom', ha='left')
     ax3.set_xlabel('time since ~/start (s)')
     ax3.set_ylabel('altitude z (m)')
     spread = float(z.max() - z.min())
@@ -436,47 +471,78 @@ def plot_run(run: dict, out: str) -> dict:
 
 
 def plot_aggregate(runs: list, out: str) -> dict:
+    """All runs in one figure, one drone per map.
+
+    Overlaying every drone of every run in a single map is a knot of lines:
+    the helicopter alone flies some forty laps. So the top row is three small
+    multiples on the same axes -- the helicopter, then each avoider -- each
+    drawn in its own colour over the others in faint grey; the bottom row
+    holds what the maps cannot show: how close every pass came, how far each
+    lane crossing went off its lane, and the altitude against the AGL floor.
+    """
     plt = _style()
     ref = runs[0]
     colours = _colours(ref)
     avoid = avoider_indices(ref)
-    fig = plt.figure(figsize=(15.5, 9.0))
-    grid = fig.add_gridspec(2, 2, width_ratios=[1.2, 1.0], height_ratios=[1.0, 1.0],
-                            left=0.055, right=0.985, top=0.9, bottom=0.17,
-                            wspace=0.15, hspace=0.36)
-    ax = fig.add_subplot(grid[:, 0])
-    _map_frame(ax, runs)
-    alpha = float(np.clip(1.6 / np.sqrt(len(runs)), 0.22, 0.8))
+    order = [ref['intruder']] + avoid
+    fig = plt.figure(figsize=(16.5, 10.6))
+    grid = fig.add_gridspec(2, 3, height_ratios=[1.25, 1.0], left=0.05, right=0.985,
+                            top=0.9, bottom=0.07, wspace=0.2, hspace=0.3)
+    alpha = float(np.clip(1.8 / np.sqrt(len(runs)), 0.25, 0.85))
+    keep_out = 2.0 * ref['radius']
+    floor = float(ref['fence'][0][2]) if len(ref['fence']) else 0.0
+    tree_top = float(ref.get('tree_top', 0.0))
+
     all_enc = []
     for r, run in enumerate(runs):
         enc = encounters(run)
         for e in enc:
             e['run'] = r
         all_enc.extend(enc)
-        xy = run['xyz'][:, run['intruder'], :2]
-        ax.plot(xy[:, 0], xy[:, 1], color=INTRUDER, lw=1.3, alpha=alpha, zorder=3)
-        for i in avoider_indices(run):
-            xy = run['xyz'][:, i, :2]
-            ax.plot(xy[:, 0], xy[:, 1], color=colours[i], lw=1.3, alpha=alpha, zorder=4)
-            for seg in _segments(xy, run['cbf'][:, i]):
-                ax.plot(seg[:, 0], seg[:, 1], color=colours[i], lw=4.0,
-                        alpha=0.5 * alpha, zorder=3)
-        for e in enc:
-            p = run['xyz'][e['k'], e['avoider'], :2]
-            ax.plot(*p, 'o', ms=5, color=colours[e['avoider']], mec=SURFACE,
-                    mew=1.2, zorder=8)
-    from matplotlib.lines import Line2D
-    handles = _legend_handles(ref)
-    handles.insert(-1, Line2D([], [], color=INK_2, marker='o', ms=5, mec=SURFACE,
-                              mew=1.2, lw=0,
-                              label='avoider at the closest approach of a pass'))
-    ax.set_title(f'{len(runs)} runs overlaid — each run a different random patrol loop')
-    fig.legend(handles=handles, loc='lower left', bbox_to_anchor=(0.05, 0.012),
-               ncol=3, columnspacing=1.8)
+    all_legs = {i: [leg for run in runs for leg in legs(run, i, slot)]
+                for slot, i in enumerate(avoid)}
 
-    # Closest approach of every pass (one axis: metres), one row per avoider.
-    ax2 = fig.add_subplot(grid[0, 1])
-    keep_out = 2.0 * ref['radius']
+    # ---- top row: one map per drone
+    for column, i in enumerate(order):
+        ax = fig.add_subplot(grid[0, column])
+        _map_frame(ax, runs)
+        if column:
+            ax.set_ylabel('')
+        for run in runs:                                  # the others, as context
+            for j in order:
+                if j != i:
+                    xy = run['xyz'][:, j, :2]
+                    ax.plot(xy[:, 0], xy[:, 1], color=INK_3, lw=0.6, alpha=0.10, zorder=2)
+        for run in runs:
+            xy = run['xyz'][:, i, :2]
+            ax.plot(xy[:, 0], xy[:, 1], color=colours[i], lw=1.2, alpha=alpha, zorder=4)
+            if i != run['intruder']:
+                for seg in _segments(xy, run['cbf'][:, i]):
+                    ax.plot(seg[:, 0], seg[:, 1], color=colours[i], lw=4.5,
+                            alpha=0.45 * alpha, zorder=3)
+        name = ref['names'][i]
+        if i == ref['intruder']:
+            laps = sum(float(np.linalg.norm(np.diff(run['xyz'][:, i, :2], axis=0),
+                                            axis=1).sum()) for run in runs)
+            ax.set_title(f'{name} — helicopter: {len(runs)} random patrols, {laps:.0f} m')
+        else:
+            mine = [e for e in all_enc if e['avoider'] == i]
+            for e in mine:
+                p = runs[e['run']]['xyz'][e['k'], i, :2]
+                ax.plot(*p, 'o', ms=4.5, color=INK, mec=SURFACE, mew=1.0, zorder=8)
+            ax.set_title(f'{name} — avoider: {len(all_legs[i])} legs, '
+                         f'{len(mine)} passes (●)')
+    from matplotlib.lines import Line2D
+    fig.legend(handles=[
+        Line2D([], [], color=INK_2, lw=5, alpha=0.4, label='thick = CBF correcting that avoider'),
+        Line2D([], [], color=INK, marker='o', ms=4.5, mec=SURFACE, mew=1.0, lw=0,
+               label='avoider at the closest approach of a pass'),
+        Line2D([], [], color=INK_3, lw=1, ls=(0, (4, 3)), label='avoider route (nominal)'),
+        Line2D([], [], color=INK_3, lw=1, alpha=0.5, label='thin grey = the other drones'),
+    ], loc='upper right', bbox_to_anchor=(0.985, 0.955), ncol=4, columnspacing=1.6)
+
+    # ---- closest approach of every pass (one axis: metres), a row per avoider
+    ax2 = fig.add_subplot(grid[1, 0])
     rng = np.random.default_rng(0)
     for row, i in enumerate(avoid):
         d = np.array([e['distance'] for e in all_enc if e['avoider'] == i])
@@ -498,42 +564,75 @@ def plot_aggregate(runs: list, out: str) -> dict:
     ax2.set_yticks(range(len(avoid)))
     ax2.set_yticklabels([ref['names'][i] for i in avoid])
     ax2.grid(axis='y', visible=False)
-    ax2.set_xlabel('closest distance to the intruder in a pass (m)')
-    ax2.set_title(f'Closest approach of all {len(all_enc)} passes')
+    ax2.set_xlabel('closest distance to the helicopter in a pass (m)')
+    below = int((dist < keep_out).sum()) if len(dist) else 0
+    ax2.set_title(f'Closest approach, {len(all_enc)} passes: '
+                  + ('none inside the keep-out' if below == 0
+                     else f'{below} inside the keep-out'))
 
-    # Sideways excursion along every leg (one axis: metres). Legs in both
-    # directions are drawn from the end they left to the end they reached.
+    # ---- sideways excursion along every lane crossing (one axis: metres)
     ax3 = fig.add_subplot(grid[1, 1])
     n_legs, widest = 0, 0.0
-    for slot, i in enumerate(avoid):
-        for run in runs:
-            for leg in legs(run, i, slot):
-                n_legs += 1
-                widest = max(widest, float(np.abs(leg['e']).max()))
-                ax3.plot(leg['s'], leg['e'], color=colours[i], lw=1.2,
-                         alpha=max(0.18, 0.7 * alpha), zorder=3)
-                for seg in _segments(np.column_stack([leg['s'], leg['e']]), leg['cbf']):
-                    ax3.plot(seg[:, 0], seg[:, 1], color=colours[i], lw=3.5,
-                             alpha=max(0.12, 0.4 * alpha), zorder=2)
+    for i in avoid:
+        for leg in all_legs[i]:
+            n_legs += 1
+            widest = max(widest, float(np.abs(leg['e']).max()))
+            ax3.plot(leg['s'], leg['e'], color=colours[i], lw=1.1,
+                     alpha=max(0.18, 0.6 * alpha), zorder=3)
     ax3.axhline(0.0, color=INK_3, lw=1.0, ls=(0, (4, 3)))
-    ax3.set_xlabel('distance made good along the lane, from the end it left (m)')
-    ax3.set_ylabel('off the lane (m, + = left of travel)')
-    ax3.set_title(f'{n_legs} lane crossings — up to {widest:.1f} m off the lane, '
-                  'back on it at the far end')
+    ax3.set_xlabel('distance made good along the leg, from the waypoint it left (m)')
+    ax3.set_ylabel('off the route (m, + = left of travel)')
+    ax3.set_title(f'{n_legs} route legs: up to {widest:.1f} m off the route')
+
+    # ---- altitude of every drone against the floor (one axis: metres)
+    ax4 = fig.add_subplot(grid[1, 2])
+    lowest, highest = np.inf, 0.0
+    for run in runs:
+        for i in order:
+            z = run['xyz'][:, i, 2]
+            lowest, highest = min(lowest, float(z.min())), max(highest, float(z.max()))
+            ax4.plot(run['t'], z, color=colours[i], lw=1.0, alpha=max(0.2, 0.6 * alpha))
+    top = max(2.5, highest + 0.5)
+    # With a floor, the axis starts just under the floor (and the treetops)
+    # rather than at the ground, so the metre or two the drones move in is
+    # readable; the labels say where it starts.
+    bottom = 0.0
+    if floor > 0.0:
+        bottom = max(0.0, min(floor, tree_top if tree_top > 0.0 else floor, lowest) - 1.2)
+    ax4.set_ylim(bottom, top)
+    span = top - bottom
+    ax4.set_xlim(0.0, max(float(run['t'][-1]) for run in runs))
+    if floor > 0.0:
+        ax4.axhspan(bottom, floor, color=LIMIT, alpha=0.10, lw=0)
+        ax4.axhline(floor, color=LIMIT, lw=1.2)
+        ax4.text(ax4.get_xlim()[1], floor - 0.03 * span, f'AGL floor {floor:.1f} m — protected ',
+                 color=INK, fontsize=8.5, va='top', ha='right')
+        if 0.0 < tree_top < floor:
+            ax4.axhline(tree_top, color=INK_3, lw=1.0, ls=(0, (4, 3)))
+            ax4.text(0.0, tree_top - 0.03 * span, f' tallest tree {tree_top:.1f} m',
+                     color=INK_2, fontsize=8.5, va='top', ha='left')
+        ax4.set_title(f'Altitude: lowest {lowest:.2f} m, '
+                      + ('never below the floor' if lowest >= floor
+                         else f'{floor - lowest:.2f} m under the floor'))
+    else:
+        ax4.set_title(f'Altitude: {lowest:.2f} to {highest:.2f} m')
+    ax4.set_xlabel('time since ~/start (s)')
+    ax4.set_ylabel('altitude z (m)')
 
     worst = float(dist.min()) if len(dist) else float('nan')
-    below = int((dist < keep_out).sum()) if len(dist) else 0
     total = sum(float(r['t'][-1]) for r in runs)
-    seeds = [str(r['seed']) for r in runs]
-    seed_text = ', '.join(seeds) if len(seeds) <= 4 else f'{seeds[0]} … {seeds[-1]}'
+    seeds = sorted((r['seed'] for r in runs), key=lambda v: (not isinstance(v, int), v))
+    seed_text = (', '.join(str(v) for v in seeds) if len(seeds) <= 4
+                 else f'{seeds[0]} … {seeds[-1]}')
     fig.suptitle(
         f'Patrol demo, {len(runs)} runs  ·  {total / 60.0:.1f} min of mission  ·  '
         f'{len(all_enc)} passes  ·  closest {worst:.2f} m, {below} inside the '
         f'{keep_out:.2f} m keep-out  ·  seeds {seed_text}',
-        x=0.055, ha='left', fontsize=12.5, fontweight='bold', color=INK)
+        x=0.05, ha='left', fontsize=12.5, fontweight='bold', color=INK)
     fig.savefig(out, dpi=140)
     plt.close(fig)
-    return {'encounters': all_enc, 'closest': worst, 'below': below, 'legs': n_legs}
+    return {'encounters': all_enc, 'closest': worst, 'below': below, 'legs': n_legs,
+            'lowest': lowest}
 
 
 # --------------------------------------------------------------------- main

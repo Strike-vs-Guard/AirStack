@@ -79,8 +79,30 @@ Ported from drone_soccer plus goal-tracking and a squeeze profile:
   comes from the `forest_scenery` node (`/svg/viz/scenery`) and from the
   Isaac launcher (`SVG_SCENERY=forest`, `SVG_HELICOPTER_DRONES=drone_3`).
   `scripts/plot_patrol.py` draws a recorded run and the aggregate of many,
-  `scripts/patrol_runs.py` flies N sim runs unattended. Order: `[avoider, …,
+  `scripts/patrol_runs.py` flies N sim runs unattended (`--video`: plus one
+  video per run — the Isaac view with the live trajectory dashboard over it,
+  `scripts/make_patrol_video.py`). Order: `[avoider, …,
   avoider, intruder]`; experiment.md A7 (sim) / C8 (hardware).
+
+- `adsb_replay` — **a real helicopter track, drones five times slower, well
+  clear** ([config/adsb_replay.yaml](config/adsb_replay.yaml),
+  [adsb_replay.py](svg_ground_control/adsb_replay.py)): the last drone
+  replays a helicopter trajectory recorded over ADS-B ([tracks/](tracks/):
+  pattern work at Compton/Woodley, low loops at the Kennedy Space Center
+  landing strip, circuits at Cedar City; `adsb_track:=<name>`), scaled 1:50
+  and 5× in time, over the aerial photograph of that airport
+  (`SVG_SCENERY=airport`). The other drones are shot across its path from
+  random directions, at crossing points spread evenly along the whole
+  recording (`adsb_shot_spread`), at one fifth of its speed, below 400 ft AGL, and the CBF
+  keeps them **well clear**: 1000 ft horizontally or 500 ft vertically
+  ([wellclear.py](svg_ground_control/wellclear.py) — a cylinder instead of
+  the sphere, reaching ahead of the helicopter along its path so a slow
+  drone is moved aside in time; `cbf_intruder_*`). Captions, plots
+  (`scripts/plot_wellclear.py`) and the video
+  (`scripts/make_wellclear_video.py`) are in real feet and knots.
+  `scripts/adsb_to_track.py` turns any readsb/tar1090 trace into a track,
+  `scripts/fetch_airport_imagery.py` fetches its photograph. Order:
+  `[avoider, …, avoider, intruder]`; experiment.md A8.
 
 `teleop_drones` (comma-separated string) lists operator-driven drones — empty
 = fully autonomous. Teleop is a control-source role, not a safety exemption:
@@ -193,6 +215,45 @@ velocity, no altitude hold) remains as an ad-hoc utility.
 Full how-to for all of the above: **[experiment.md](experiment.md)**.
 
 ## Since the 2026-09-27 release
+
+- **Complex patrol trajectories** (2026-11-20): avoider routes of any number
+  of waypoints (`patrol_avoider_route_points`, `patrol_avoider_route_mode`
+  `shuttle` | `loop`), the timed meeting judged horizontally within a height
+  window (`patrol_intercept_miss_z_m`) and only on genuine crossings
+  (`patrol_intercept_min_crossing_deg`, which stops an avoider being sent to
+  tailgate an intruder it flies alongside). Config
+  `patrol_helicopter_complex.yaml`: a 3-D figure-eight helicopter patrol and
+  triangular avoider circuits. `plot_patrol.py` legs are waypoint-to-waypoint.
+
+- **Patrol run videos** (2026-11-20): `scripts/make_patrol_video.py`
+  composes the Isaac viewport frames of a run with a real-time trajectory
+  dashboard (the `plot_patrol.py` figure growing as the run plays) into
+  `<bag>/patrol_video.mp4`; `patrol_runs.py --video` does it for every run.
+  Isaac launcher: `SVG_VIDEO_DIR` (frames recorded on demand via a `record`
+  control file, camera moved live via a `camera` file), `SVG_VIDEO_FPS`,
+  `SVG_VIEWPORT`. `plot_patrol.py` keeps the bag's absolute start time
+  (`t0`). `test/test_patrol_plots.py`. experiment.md A7.
+- **Patrol demo above the trees, faster, with an AGL floor** (2026-11-20):
+  the sim config flies at 12 m over the forest (tallest tree 8.5 m) at
+  2.4 m/s avoiders / 1.8 m/s helicopter, with `fence_min` z = 10 m as a
+  protected AGL floor — the keep_in fence does not let a flying drone below
+  it, so a dodge can go sideways or up but never into the canopy (lab-scale
+  `patrol_helicopter_real.yaml`: 1.5 m, floor 1.0 m, old speeds). Trees now
+  stand everywhere except a takeoff clearing; `/svg/patrol_command home`
+  (`PatrolScenario.go_home`) brings every drone back over its takeoff point
+  before landing, and `patrol_runs.py` uses it. The video captions the floor
+  (and its margin over the tallest tree, read from the bag) and draws both in
+  the altitude panel, `plot_patrol.py` too. Isaac: shallow camera above the
+  canopy, sky tint, forest to the horizon (`SVG_FOREST_BACKDROP`), avoiders
+  tinted in their plot colours (`SVG_DRONE_COLOURS`).
+- **Lead on sim velocity commands** (2026-11-20): `sim_velocity_lead_s`
+  (live, default 0) sends a sim drone `v + lead · dv/dt`, cancelling most of
+  the ~0.6 s lag of a bare velocity setpoint. With 0.8 s the patrol demo
+  runs `cbf_alpha` 1.7 at 2.4 / 1.8 m/s — closest pass 1.27 m, widest
+  sidestep 1.5 m — where alpha 1.0 without it was safe but dragged the
+  avoiders 3–5 m off their lanes. Real drones are unaffected. The aggregate
+  figure of `plot_patrol.py` is now one map per drone, plus closest
+  approach, off-lane excursion and altitude against the AGL floor.
 
 - **`patrol` scenario and the helicopter demo** (2026-11-19):
   `PatrolScenario` (seeded Catmull-Rom patrol loop re-jittered per lap,

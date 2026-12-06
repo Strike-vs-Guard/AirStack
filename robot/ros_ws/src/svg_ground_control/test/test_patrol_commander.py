@@ -176,3 +176,45 @@ def test_helicopter_drone_is_drawn_with_its_own_mesh_and_a_rotor() -> None:
         assert len([m for m in markers if m.ns == 'path']) == 3
     finally:
         node.destroy_node()
+
+
+def test_sim_velocity_lead_pushes_the_command_ahead_of_its_own_change() -> None:
+    node = make_commander(scenario_seed=5, velocity_heading_kp=0.0,
+                          sim_velocity_command_frame='world',
+                          sim_velocity_lead_s=0.5, sim_velocity_lead_max_mps=1.5)
+    try:
+        d = node.drones[0]
+        capture = _Capture()
+        d.cmd_pub = capture
+        d.state = FlightState.ACTIVE
+        d.position = np.array([-3.2, -1.4, 1.5])
+        now = node.get_clock().now()
+
+        def sent(v):
+            node.publish_command(d, np.array(v, dtype=float), np.zeros(3), now)
+            t = capture.messages[-1].twist.linear
+            return np.array([t.x, t.y, t.z])
+
+        # steady command: once the start-up step has faded, nothing is added
+        for _ in range(25):
+            out = sent([1.0, 0.0, 0.0])
+        np.testing.assert_allclose(out, [1.0, 0.0, 0.0], atol=1e-3)
+        # the command starts falling at 2 m/s^2 (0.1 m/s per 0.05 s tick): the
+        # drone is told to slow down by lead * rate MORE than the command says
+        v = 1.0
+        for _ in range(8):
+            v -= 0.1
+            out = sent([v, 0.0, 0.0])
+        assert out[0] == pytest.approx(v - 0.5 * 2.0, abs=0.05)
+        np.testing.assert_allclose(d.published, [v, 0.0, 0.0])     # book-keeping: un-led
+        # a step is capped at sim_velocity_lead_max_mps
+        out = sent([v + 3.0, 0.0, 0.0])
+        assert out[0] == pytest.approx(v + 3.0 + 1.5, abs=1e-6)
+        # live-tunable, and 0 switches it off
+        assert node.set_parameters([Parameter('sim_velocity_lead_s', value=0.0)])[0].successful
+        d.command_rate[:] = 0.0
+        np.testing.assert_allclose(sent([0.3, 0.0, 0.0]), [0.3, 0.0, 0.0], atol=1e-9)
+        assert not node.set_parameters(
+            [Parameter('sim_velocity_lead_s', value=-1.0)])[0].successful
+    finally:
+        node.destroy_node()

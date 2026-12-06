@@ -33,6 +33,10 @@ Scenarios:
   randomised closed patrol loop and never yields; every other drone shuttles
   along its own route straight through the loop, leaving each end at the
   moment that puts it on the intruder, and the CBF alone steers it around.
+- ``adsb_replay`` (adsb_replay.py): the last drone replays a REAL helicopter
+  trajectory recorded over ADS-B, scaled into the arena; every other drone is
+  shot across its path from random directions, five times slower than the
+  helicopter, and has to stay well clear of it (wellclear.py).
 
 Any drone listed in the commander's ``teleop_drones`` has its scenario row
 replaced by operator input, so e.g. the squeeze intruder can be hand-flown.
@@ -841,13 +845,18 @@ class PatrolScenario(Scenario):
     feedforward. With ``face_path`` its heading follows the direction of
     travel. The intruder is CBF-EXEMPT by default: it never yields.
 
-    Every other drone is an AVOIDER shuttling between the two ends of its
-    own route (``avoider_routes``, (N-1, 2, 3): A then B; it takes off at A)
-    with the plain go-to-goal law, straight through the patrol loop. With
+    Every other drone is an AVOIDER flying its own route (``avoider_routes``,
+    (N-1, K, 3): ``route_points`` = K waypoints A, B, C..., it takes off at
+    A) with the plain go-to-goal law, straight through the patrol loop.
+    ``route_mode='shuttle'`` goes A, B, ..., K and back the same way (K = 2,
+    the default, is the plain A <-> B lane); ``'loop'`` goes round the
+    circuit A, B, ..., K, A. With
     ``intercept`` an avoider waiting at an end leaves at the moment that puts
     it ON the intruder: each tick it predicts the intruder along the loop and
     itself along its route and goes when the two would pass within
-    ``intercept_miss_m`` -- of the intruder itself, or with
+    ``intercept_miss_m`` (in the horizontal plane and within
+    ``intercept_miss_z_m`` in height when that is set, for patrols and routes
+    that change altitude) -- of the intruder itself, or with
     ``intercept_behind_s`` of the point it passed that many seconds earlier.
     Aimed dead on, the avoider arrives in FRONT of an obstacle that never
     yields and is pushed along ahead of it for metres (the min-norm filter has
@@ -859,7 +868,10 @@ class PatrolScenario(Scenario):
     on to the far end. ``intercept=False`` is a plain shuttle with a dwell.
 
     Operator hooks: ``paused`` freezes the carrot and keeps avoiders at
-    their ends; ``reseed(seed)`` draws a new loop from the next lap on.
+    their ends; ``reseed(seed)`` draws a new loop from the next lap on;
+    ``go_home()`` ends the patrol -- every drone flies back to its takeoff
+    point (the CBF still on, the intruder still not yielding) and ``homed``
+    turns true once all are there, so a landing comes down where it went up.
     """
 
     _SAMPLES_PER_SEGMENT = 12
@@ -872,7 +884,9 @@ class PatrolScenario(Scenario):
                  dwell_s: float = 1.5, max_wait_s: float = 12.0,
                  arrival_m: float = 0.3, intercept: bool = True,
                  intercept_miss_m: float = 0.35, intercept_behind_s: float = 0.0,
-                 response_lag_s: float = 0.4,
+                 response_lag_s: float = 0.4, route_points: int = 2,
+                 route_mode: str = 'shuttle', intercept_miss_z_m: float = 0.0,
+                 intercept_min_crossing_deg: float = 0.0,
                  intruder_cbf_exempt: bool = True, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         if self.num_drones < 2:
@@ -884,11 +898,18 @@ class PatrolScenario(Scenario):
             raise ValueError(
                 f'patrol needs at least 3 waypoints, got {self._base.shape[0]}')
         routes = np.asarray(avoider_routes, dtype=float)
-        if routes.size != self._n_avoid * 6:
+        self._route_points = int(route_points)
+        if self._route_points < 2:
+            raise ValueError(f'patrol route_points must be >= 2, got {route_points}')
+        if route_mode not in ('shuttle', 'loop'):
+            raise ValueError("patrol route_mode must be 'shuttle' or 'loop'")
+        self._route_mode = route_mode
+        if routes.size != self._n_avoid * self._route_points * 3:
             raise ValueError(
-                f'patrol avoider_routes needs {self._n_avoid * 6} values '
-                f'(ax,ay,az, bx,by,bz per avoider), got {routes.size}')
-        self._routes = routes.reshape(self._n_avoid, 2, 3).copy()
+                f'patrol avoider_routes needs {self._n_avoid * self._route_points * 3} '
+                f'values ({self._route_points} waypoints x,y,z per avoider), '
+                f'got {routes.size}')
+        self._routes = routes.reshape(self._n_avoid, self._route_points, 3).copy()
         low, high = self.bounds.low, self.bounds.high
         for label, pts in (('waypoint', self._base),
                            ('avoider route end', self._routes.reshape(-1, 3))):
@@ -913,9 +934,29 @@ class PatrolScenario(Scenario):
         self._intercept = bool(intercept)
         self._miss_m = max(0.0, float(intercept_miss_m))
         self._behind_s = float(intercept_behind_s)
+        # > 0: the miss is judged in the horizontal plane, with the two no
+        # further apart in height than this -- for patrols and routes that
+        # change altitude, where a 3-D near-miss almost never lines up but a
+        # crossing 0.5 m above or below is every bit a conflict (keep-out
+        # sphere 2r). 0: the plain 3-D distance.
+        self._miss_z = max(0.0, float(intercept_miss_z_m))
+        # Only time a departure onto a genuine CROSSING: the avoider's leg and
+        # the intruder's direction of travel at the meeting point at least
+        # this far from parallel (and from head-on). Aimed just behind an
+        # intruder it is flying alongside, an avoider does not cross behind
+        # it -- it tailgates it, pressing on the keep-out from the rear
+        # (sim: 0.81-1.05 m passes on every such leg of a circuit that runs
+        # along the patrol). Checked wherever the leg is predicted to come
+        # within 1.3 x the keep-out of the intruder; a leg that fails is not
+        # left on the max_wait_s timeout either, until twice that. 0 = any
+        # geometry.
+        self._min_crossing = float(np.radians(np.clip(intercept_min_crossing_deg, 0.0, 89.0)))
+        self._vetoed = False     # the last prediction ran along the intruder
         self._response_lag = max(0.0, float(response_lag_s))
         self._intruder_cbf_exempt = bool(intruder_cbf_exempt)
         self.paused = False
+        self.homing = False
+        self._homed = False
         self.on_departure = None     # callback(avoider index, goal, reason)
 
         # Control points of the endless spline: ctrl(k) = base[k mod K] + a
@@ -1022,14 +1063,30 @@ class PatrolScenario(Scenario):
 
     # ---- avoiders
     def _reset_avoiders(self) -> None:
-        self._end = np.zeros(self._n_avoid, dtype=int)    # route end it is at / going to
+        self._end = np.zeros(self._n_avoid, dtype=int)    # waypoint it is at / going to
+        self._dir = np.ones(self._n_avoid, dtype=int)     # shuttle: +1 outbound, -1 back
         self._waiting = np.ones(self._n_avoid, dtype=bool)
         # Ready to go at once: the first leg leaves on the first intercept.
         self._wait_t = np.full(self._n_avoid, self._dwell_s)
 
     @property
     def avoider_routes(self) -> np.ndarray:
+        """(N-1, K, 3) route waypoints."""
         return self._routes.copy()
+
+    @property
+    def route_mode(self) -> str:
+        return self._route_mode
+
+    def _next_waypoint(self, i: int):
+        """(index, direction) of the waypoint avoider ``i`` flies to next."""
+        k = self._route_points
+        if self._route_mode == 'loop':
+            return (int(self._end[i]) + 1) % k, 1
+        direction = int(self._dir[i])
+        if not 0 <= int(self._end[i]) + direction < k:
+            direction = -direction
+        return int(self._end[i]) + direction, direction
 
     @property
     def waiting(self) -> np.ndarray:
@@ -1068,13 +1125,38 @@ class PatrolScenario(Scenario):
             seg, u = self._advance(seg, u, dt)
             carrots.append(self._carrot(seg, u)[0])
         best = np.inf
+        near = []                                  # carrot samples it comes close to
+        close = 1.3 * 2.0 * self.safety_radius
         for k in range(steps + 1):
             travelled = min(length, speed * max(0.0, k * dt - delay))
             if travelled >= length:
                 break
             mine = start + leg * (travelled / length)
-            theirs = carrots[min(max(0, k - shift), steps)] if k >= shift else intruder
-            best = min(best, float(np.linalg.norm(mine - theirs)))
+            index = min(max(0, k - shift), steps)
+            theirs = carrots[index] if k >= shift else intruder
+            gap = float(np.linalg.norm(mine - theirs))
+            if gap < close:
+                near.append(index)
+            if self._miss_z > 0.0:
+                if abs(float(mine[2] - theirs[2])) >= self._miss_z:
+                    continue
+                best = min(best, float(np.linalg.norm(mine[:2] - theirs[:2])))
+            else:
+                best = min(best, gap)
+        self._vetoed = False
+        if self._min_crossing > 0.0:
+            # Any stretch of the leg flown close to the intruder must cross
+            # its path, not run along it (or straight at it).
+            mine_dir = leg[:2] / max(float(np.linalg.norm(leg[:2])), 1e-9)
+            for index in near:
+                heading = (carrots[min(index + 1, steps)] - carrots[max(index - 1, 0)])[:2]
+                size = float(np.linalg.norm(heading))
+                if size < 1e-9:
+                    continue
+                angle = float(np.arccos(np.clip(heading @ mine_dir / size, -1.0, 1.0)))
+                if not self._min_crossing <= angle <= np.pi - self._min_crossing:
+                    self._vetoed = True
+                    return np.inf
         return best
 
     # ---- Scenario interface
@@ -1093,6 +1175,19 @@ class PatrolScenario(Scenario):
         self._reset_avoiders()
         self._encounters = 0
         self.paused = False
+        self.homing = False
+        self._homed = False
+
+    def go_home(self) -> None:
+        """End the patrol: everyone back to its takeoff point (see ``homed``)."""
+        self.homing = True
+        self._homed = False
+
+    @property
+    def homed(self) -> bool:
+        """True once ``go_home`` has every drone within ``arrival_m`` of its
+        takeoff point."""
+        return self._homed
 
     def nominal_velocity(self, positions, references=None, applied=None,
                          dt: float = DEFAULT_DT) -> np.ndarray:
@@ -1101,6 +1196,16 @@ class PatrolScenario(Scenario):
         refs = None
         if references is not None:
             refs = np.asarray(references, dtype=float).reshape(self.num_drones, 3)
+
+        if self.homing:
+            home = self.initial_positions()
+            speeds = np.full(self.num_drones, self.nominal_speed)
+            speeds[intruder] = self.cruise_speed
+            self._homed = bool(np.all(
+                np.linalg.norm(positions - home, axis=1) < self._arrival_m))
+            self._goals = home
+            self._intruder_goal = home[intruder]
+            return self.seek(positions, home, speeds, references, applied, dt)
 
         if not self.paused:
             self._seg, self._u = self._advance(self._seg, self._u, float(dt))
@@ -1119,7 +1224,8 @@ class PatrolScenario(Scenario):
                     self._wait_t[i] = 0.0
             elif not self.paused:
                 self._wait_t[i] += float(dt)
-                other = self._routes[i, 1 - self._end[i]]
+                following, direction = self._next_waypoint(i)
+                other = self._routes[i, following]
                 reason = None
                 if self._wait_t[i] >= self._dwell_s:
                     if not self._intercept:
@@ -1128,10 +1234,15 @@ class PatrolScenario(Scenario):
                                               positions[intruder]) < self._miss_m:
                         reason = 'intercept'
                         self._encounters += 1
-                    elif self._wait_t[i] >= self._max_wait_s:
+                    elif self._wait_t[i] >= self._max_wait_s and (
+                            not self._vetoed
+                            or self._wait_t[i] >= 2.0 * self._max_wait_s):
+                        # Out of patience -- but not into a predicted
+                        # tailgate (min crossing angle), unless that has
+                        # lasted twice as long.
                         reason = 'timeout'
                 if reason is not None:
-                    self._end[i] = 1 - self._end[i]
+                    self._end[i], self._dir[i] = following, direction
                     self._waiting[i] = False
                     goal = self._routes[i, self._end[i]]
                     if self.on_departure is not None:
@@ -1170,7 +1281,10 @@ class PatrolScenario(Scenario):
         key = (self._seg, len(self._ctrl))
         if self._path_cache[0] != key:
             self._path_cache = (key, self.loop_points())
-        return [self._path_cache[1]] + [route.copy() for route in self._routes]
+        closed = self._route_mode == 'loop' and self._route_points > 2
+        return [self._path_cache[1]] + [
+            np.vstack([route, route[:1]]) if closed else route.copy()
+            for route in self._routes]
 
     @property
     def info(self) -> dict:
@@ -1182,7 +1296,10 @@ class PatrolScenario(Scenario):
             'waiting': [bool(w) for w in self._waiting],
             'intruder_speed_mps': float(self.cruise_speed),
             'avoider_routes': self._routes.round(3).tolist(),
+            'route_mode': self._route_mode,
             'paused': bool(self.paused),
+            'homing': bool(self.homing),
+            'homed': bool(self._homed),
         }
 
 
@@ -1254,6 +1371,15 @@ _SCENARIOS = {
 }
 
 
+def _adsb_replay(*args, **kwargs):
+    # Imported on use: adsb_replay.py builds on this module.
+    from svg_ground_control.adsb_replay import AdsbReplayScenario
+    return AdsbReplayScenario(*args, **kwargs)
+
+
+_SCENARIOS['adsb_replay'] = _adsb_replay
+
+
 def make_scenario(
     name: str,
     num_drones: int,
@@ -1268,7 +1394,7 @@ def make_scenario(
     Args:
         name: one of ``hover``, ``random_walk``, ``random_goals``, ``head_on``,
             ``antipodal``, ``squeeze``, ``figure_eight``, ``goal_sequence``,
-            ``patrol``.
+            ``patrol``, ``adsb_replay``.
         num_drones: number of drones (scenario rows match drone_names order).
         nominal_speed: nominal flight speed (m/s).
         bounds: arena box.

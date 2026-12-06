@@ -1,0 +1,178 @@
+# SVG ground control — ADS-B REPLAY demo: a helicopter flying a REAL recorded
+# trajectory, two drones five times slower shot across its path, staying
+# WELL CLEAR of it (3 drones, SIMULATION).
+#
+# drone_3          : the INTRUDER, drawn as a helicopter. It replays a real
+#                    helicopter trajectory recorded over ADS-B (tracks/*.json,
+#                    made by scripts/adsb_to_track.py; adsb_track:=<name> on
+#                    the launch line picks another). CBF-EXEMPT: it never
+#                    yields.
+# drone_1, drone_2 : the AVOIDERS. Each is repeatedly "shot" across the
+#                    helicopter's path -- a straight lane through a point it
+#                    is about to cross, from a randomly drawn direction, timed
+#                    to arrive there with it -- at one fifth of its speed
+#                    (adsb_speed_ratio). Their plan ignores the helicopter:
+#                    staying well clear is the CBF's work alone.
+#
+#   ros2 launch svg_ground_control ground_control.launch.py \
+#       config:=$(ros2 pkg prefix svg_ground_control)/share/svg_ground_control/config/adsb_replay.yaml \
+#       use_mocap:=false use_led:=false adsb_track:=kcpm_r22_pattern \
+#       scenario_seed:=101 record_bag:=true bag_prefix:=adsb
+#
+# SCALE. The track is in real units and is flown 1:50 in space and 5x in
+# time (adsb_scale, adsb_time_scale), i.e. speeds 1:10. Everything below is
+# in SIMULATED metres and seconds; the real figure is alongside:
+#
+#     real                      simulated
+#     1000 ft horizontal        6.10 m      cbf_intruder_radius_m
+#      500 ft vertical          3.05 m      cbf_intruder_half_height_m
+#      400 ft AGL ceiling       2.44 m      fence_ceiling_m (drones only)
+#       60 ft AGL floor         0.37 m      fence_min z
+#     80 kt helicopter          4.1 m/s
+#     16 kt drone               0.82 m/s
+#     1 min                     12 s
+#
+# Plots, the video and /svg/commander_status carry the REAL numbers (the
+# status publishes scale and time_scale with the track's provenance).
+#
+# Isaac side (experiment.md A8): NUM_ROBOTS=3, SVG_SCENERY=airport with
+# SVG_AIRPORT_TRACK=<the same track file> (the real aerial photograph of the
+# airport as the ground) and SVG_HELICOPTER_DRONES=drone_3.
+#
+# REAL DRONES: nothing here is sim-only except drone_modes and the sim_*
+# keys, but the arena is 90 x 110 m. For a mocap room raise adsb_scale (1:400
+# puts a 3 km pattern in 7 m; the well-clear cylinder is then 0.76 m x
+# 0.38 m and the ceiling 0.30 m -- too flat to fly) or replay only the
+# horizontal geometry; not attempted on hardware.
+
+swarm_commander:
+  ros__parameters:
+    # adsb_replay requires this ordering: [avoider, ..., avoider, intruder]
+    drone_names: ["drone_1", "drone_2", "drone_3"]
+    drone_modes: "sim,sim,sim"
+    teleop_drones: ""
+    external_drones: ""
+    cbf_exempt_drones: ""        # the scenario exempts its intruder itself
+
+    scenario: "adsb_replay"
+    scenario_seed: -1            # -1 = new shots every launch; a number repeats them
+    scenario_speed_mps: 0.8      # unused while adsb_speed_ratio > 0
+    goal_accel_mps2: 3.0
+    goal_settle_s: 0.3
+    goal_lead_m: 2.0
+    goal_velocity_only_settle_s: 1.0
+    # Large enough for every track in tracks/ and its aerial photograph.
+    arena_low: [-45.0, -45.0, 0.3]
+    arena_high: [45.0, 68.0, 9.0]
+
+    # SIM ONLY: spawn points of svg_multi_drone_single_domain.py for 3 drones.
+    drone_position_offsets: [-2.0, 0.0, 0.0,
+                              0.0, 0.0, 0.0,
+                              2.0, 0.0, 0.0]
+
+    # ---- The replay ---------------------------------------------------------
+    # kcpm_r22_pattern  : Robinson R22 flying the traffic pattern at
+    #                     Compton/Woodley Airport, Los Angeles (touch-and-goes,
+    #                     0-1200 ft AGL, median 56 kt)
+    # ktts_ec35_loops   : Airbus EC135 flying low loops beside the Shuttle
+    #                     Landing Facility, Kennedy Space Center (530-630 ft
+    #                     AGL, median 55 kt)
+    # kcdc_r44_circuits : Robinson R44 training circuits at Cedar City
+    #                     Regional Airport, Utah (0-1100 ft AGL, median 74 kt)
+    # All three: 10 min of ADS-B Exchange data from 2024-06-01 (the file
+    # carries the aircraft, time and source URL), replayed in 2 min.
+    adsb_track_file: "kcpm_r22_pattern"
+    adsb_scale: 50.0             # real metres per simulated metre
+    adsb_time_scale: 5.0         # real seconds per simulated second
+    adsb_origin: [0.0, 0.0, 0.0]
+    adsb_min_height_m: 0.5       # a touchdown is replayed as an 80 ft low pass
+    adsb_speed_ratio: 5.0        # helicopter (median) / drone speed
+    adsb_dodge_speed_factor: 1.0 # dodging is no faster than cruising
+    adsb_track_gain: 1.0
+    adsb_face_path: true
+    # Shots. Lane: from 1.5-2.1 keep-out sizes before the crossing point to
+    # 1.6 beyond it; 50-130 deg to the helicopter's heading, either side;
+    # flown at 250-380 ft AGL; timed to reach the crossing point up to 2 s
+    # (10 s real) before or after the helicopter.
+    adsb_lane_before: [1.5, 2.1]
+    adsb_lane_after: 1.6
+    adsb_bearing_deg: [50.0, 130.0]
+    adsb_avoider_altitude_m: [1.52, 2.32]
+    adsb_arrival_offset_s: [-2.0, 2.0]
+    # Where they cross: 'uniform' = evenly along the whole recording (2 time
+    # slots per drone and run, shifted by a random phase per seed, so a batch
+    # of seeds covers the track evenly -- including the parts where the
+    # helicopter is too high to matter and a drone just flies through under
+    # it). 'earliest' = as soon as each drone can, where the helicopter is
+    # low: more encounters, but bunched around an approach or a touch-and-go.
+    adsb_shot_spread: "uniform"
+    adsb_shots_per_run: 2
+    adsb_area_margin_m: 12.0
+    adsb_arrival_m: 0.4
+    adsb_response_lag_s: 0.5
+    adsb_patience_s: 30.0
+    adsb_intruder_cbf_exempt: true
+
+    hover_positions: [0.0, 0.0, 1.2, 0.0, 0.0, 1.2, 0.0, 0.0, 1.2]  # unused here
+
+    state_topic_template: "/{name}/odometry_conversion/odometry"
+    teleop_topic_template: "/svg/{name}/teleop_command"
+
+    control_rate_hz: 20.0
+    state_timeout_s: 0.5
+    teleop_timeout_s: 0.5
+
+    hover_kp: 1.0
+    arrival_threshold_m: 0.25
+    takeoff_speed_mps: 3.0
+    takeoff_climb_first_m: 1.5   # straight up first: the takeoff points are far away
+    land_speed_mps: 1.0
+    hold_lead_m: 0.2
+    land_complete_altitude_m: 0.15
+
+    # ---- CBF ------------------------------------------------------------------
+    # Drone against drone: the usual sphere.
+    cbf_safety_radius_m: 0.55
+    cbf_alpha: 1.7
+    cbf_max_speed_mps: 1.0           # replaced by the scenario's cap while it runs
+    cbf_exempt_max_speed_mps: 6.0    # the helicopter (up to ~90 kt = 4.6 m/s)
+    cbf_transit_max_speed_mps: 3.0   # takeoff, getting into position, going home
+    # Drone against the helicopter: WELL CLEAR = 1000 ft horizontally or
+    # 500 ft vertically. The keep-out reaches ahead of the helicopter along
+    # its path and tapers to a point; -0.8 = far enough ahead that a drone
+    # has to leave it at only 0.8 of its speed cap (about 15 s here = 73 s
+    # real, 1.1 nm of the helicopter's path).
+    cbf_intruder_radius_m: 6.096
+    cbf_intruder_half_height_m: 3.048
+    cbf_intruder_lookahead_s: -0.8
+    cbf_intruder_alpha: 1.0
+    cbf_intruder_power: 6.0
+    # 'path': the look-ahead follows the track the helicopter is flying (a
+    # published pattern / shared intent). 'velocity': only its current
+    # velocity and turn rate. A drone five times slower needs about a minute
+    # to move 1000 ft, and a helicopter turns round in half that: with
+    # 'velocity' the drones are caught inside the keep-out at most of the
+    # helicopter's turns (README, "ADS-B replay").
+    cbf_intruder_prediction: "path"
+    teleop_max_speed_mps: 1.2
+
+    # ---- Visualization ------------------------------------------------------
+    helicopter_drones: "drone_3"
+    velocity_heading_kp: 1.5
+    velocity_heading_max_rate_rps: 2.0
+    sim_velocity_command_frame: "body"
+    sim_velocity_lead_s: 0.8
+    sim_velocity_lead_max_mps: 1.5
+
+    # ---- Geofence (keep_in) ---------------------------------------------------
+    fence_enabled: true
+    fence_behavior: "keep_in"
+    fence_brake_accel_mps2: 2.0
+    fence_keep_in_gain: 0.7
+    fence_margin_m: 0.0
+    # Floor: 60 ft AGL for everyone in the air. Ceiling: the drones stay
+    # below 400 ft AGL (fence_ceiling_m); the helicopter is exempt from it.
+    fence_min: [-45.0, -45.0, 0.366]
+    fence_max: [45.0, 68.0, 9.0]
+    fence_ceiling_m: 2.438
+    fence_ceiling_exempt_drones: "drone_3"

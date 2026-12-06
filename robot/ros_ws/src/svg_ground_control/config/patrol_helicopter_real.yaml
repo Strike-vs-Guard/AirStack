@@ -126,7 +126,13 @@ swarm_commander:
     fence_brake_accel_mps2: 8.0
     fence_keep_in_gain: 2.0
     fence_margin_m: 0.0
-    fence_min: [-4.5, -5.2, 0.0]
+    # AGL FLOOR: the fence's lower z is a protected floor 1.0 m above the
+    # ground. keep_in clips every flying (ACTIVE) drone's downward command so
+    # it cannot descend below it and pushes it back up if it is under -- so
+    # while avoiding the helicopter a drone may sidestep or climb, never dive
+    # under the floor. Takeoff and landing pass through it on purpose (the
+    # fence only watches ACTIVE drones). 0.0 = no floor above the ground.
+    fence_min: [-4.5, -5.2, 1.0]
     fence_max: [5.5, 5.0, 3.0]
 
 # Mocap -> PX4 external vision for the REAL drones (direct mode). A sim slot
