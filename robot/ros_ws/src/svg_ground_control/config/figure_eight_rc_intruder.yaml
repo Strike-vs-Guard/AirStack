@@ -112,8 +112,17 @@ swarm_commander:
     figure_eight_center_distance_m: 3.0
     figure_eight_axis_deg: 90.0
     figure_eight_tilt_deg: -30.0
-    figure_eight_senses: [-1.0, 1.0]
+    figure_eight_senses: [1.0, 1.0]
     figure_eight_track_gain: 1.0
+    # How far drone_2 runs ahead of drone_1 along the eight (fraction of one
+    # eight). 0.5 = the pair meets at the crossing every half period (the
+    # CBF demo). 0.25 with senses [1, 1] = NO conflict: one drone is at a far
+    # end whenever the other crosses, carrots stay >= 2R apart.
+    # Takeoff is unchanged — both at their far ends. After /start drone_2
+    # WAITS at its far end for a quarter period (pi*R/v = 2.4 s at 2 m/s,
+    # R = 1.5) and leaves as drone_1 comes through the crossing.
+    # Needs equal senses — opposite senses meet head-on whatever the offset.
+    figure_eight_phase_offset: 0.25
     # drone_3's TAKEOFF / hold point (the scenario's initial position for
     # index 2): where the pilot wants to start — inside the teleop fence,
     # clear of the eight (which spans x -0.37..1.37): 2 m to its -x side.

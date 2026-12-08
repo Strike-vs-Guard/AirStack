@@ -125,7 +125,12 @@ config (see [Part C](#part-c--tasks-any-drone-in-any-mode)):
 **Lifecycle services** (`std_srvs/Trigger`):
 `~/takeoff` (arm+offboard+ascend to the scenario's initial layout, then hold)
 → `~/start` (scenario goes live) → `~/hold` (panic freeze) →
-`~/land` (descend+disarm). Plus `~/reset_fence` (clear a geofence latch).
+`~/land` (descend+disarm). Plus `~/reset_fence` (clear a geofence latch) and
+`~/home`: stop the scenario and fly every airborne commanded drone (teleop
+ones included) back to its takeoff point — the scenario's initial position —
+at `scenario_speed_mps`, CBF on, then hold there; `~/start` runs the scenario
+again from there, `~/hold` stops a drone on its way, `~/land` then comes down
+where it went up. Refused while a geofence latch is set.
 
 ---
 
@@ -371,6 +376,7 @@ cd ~/AirStack/robot/ros_ws && sws
 ros2 service call /swarm_commander/takeoff std_srvs/srv/Trigger   # arm+ascend+hold
 ros2 service call /swarm_commander/start   std_srvs/srv/Trigger   # scenario live
 ros2 service call /swarm_commander/hold    std_srvs/srv/Trigger   # PANIC freeze
+ros2 service call /swarm_commander/home    std_srvs/srv/Trigger   # everyone back to its takeoff point, then hold
 ros2 service call /swarm_commander/land    std_srvs/srv/Trigger   # descend+disarm
 ```
 
@@ -1787,6 +1793,7 @@ pad in its own terminal first).
 | `figure_eight_tilt_deg` | **30** | roll of the eight's plane about the center line: 0 = flat; 30 keeps a 1 m eight in z 1.0–2.0 and gives the CBF a vertical way out |
 | `figure_eight_senses` | `[1, -1]` | each drone's direction along the eight: opposite senses = they leave their far ends heading opposite ways and meet **head-on** at the crossing; `[1, 1]` = same sense, they arrive **side by side** with parallel velocities (a merge) |
 | `figure_eight_track_gain` | 1.0 | 1/s pull back onto the moving carrot after a CBF push (capped at `scenario_speed_mps`) |
+| `figure_eight_phase_offset` | 0.5 | how far drone_2 runs ahead of drone_1 along the eight, as a fraction of one eight: 0.5 = the pair meets at the crossing every half period; **0.25 with senses `[1, 1]` = no conflict** — one drone is at a far end whenever the other crosses, and the carrots stay ≥ 2R apart. Takeoff is unchanged (both far ends): after `/start` drone_2 waits at its far end for `(0.5 − offset)` of a period (`πR/v` for 0.25) and leaves as drone_1 comes through the crossing. Opposite senses meet head-on whatever the offset |
 | `figure_eight_intruder_start` | `[-2.0, 0.0, 1.5]` | drone_3's takeoff / hold point (inside the teleop fence, 2 m beside the eight) |
 | `scenario_speed_mps` | 1.5 | speed along the eight: one eight `4πR/v` (8.4 s), a meeting every `2πR/v` (4.2 s), centripetal `v²/R` (2.3 m/s²) |
 
@@ -1827,6 +1834,7 @@ ros2 service call /swarm_commander/start   std_srvs/srv/Trigger   # the eight st
 ros2 param set /swarm_commander scenario_speed_mps 2.0               # harder meeting (live)
 ros2 param set /swarm_commander cbf_alpha 1.5                        # earlier, gentler dodge (live)
 ros2 service call /swarm_commander/hold    std_srvs/srv/Trigger   # freeze all three (brakes to a stop point)
+ros2 service call /swarm_commander/home    std_srvs/srv/Trigger   # all three back to their takeoff points (far ends + intruder_start), then hold
 ros2 service call /swarm_commander/start   std_srvs/srv/Trigger   # resume: carrots restart at the far ends
 ros2 service call /swarm_commander/land    std_srvs/srv/Trigger   # lands ALL THREE
 ```
@@ -1847,7 +1855,9 @@ drone_3 stays green (exempt) — recolor it with
 > first flies back there (pull capped at the scenario speed) — give them room.
 
 **Variants:** `figure_eight_senses: [1.0, 1.0]` for a side-by-side merge
-instead of head-on; `figure_eight_center_distance_m: 1.6` overlaps the lobes
+instead of head-on; add `figure_eight_phase_offset: 0.25` to that for a
+conflict-free eight (the pair is then only disturbed by the intruder; drone_2
+waits a quarter period at its far end after `/start`); `figure_eight_center_distance_m: 1.6` overlaps the lobes
 for two crossings per eight; `figure_eight_tilt_deg: 0` for a flat eight (the
 CBF then dodges purely sideways); `figure_eight_axis_deg: 0` lays the eight
 along X; `teleop_drones: ""` with `cbf_exempt_drones: ""` makes drone_3 a

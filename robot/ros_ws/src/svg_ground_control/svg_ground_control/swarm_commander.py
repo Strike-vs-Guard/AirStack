@@ -105,6 +105,8 @@ Lifecycle (std_srvs/Trigger services):
                 positions, then HOLD there
     ~/start   — begin the scenario (nominal policies go live)
     ~/hold    — pause: every drone holds its current position (panic button)
+    ~/home    — stop the scenario and fly every drone back to its takeoff
+                point (the scenario's initial position), then HOLD there
     ~/land    — descend all commanded drones, disarm on touchdown
     ~/reset_fence — clear a latched geofence breach
 """
@@ -279,6 +281,7 @@ class DroneHandle:
         self.position_offset = np.zeros(3)  # local-frame -> world correction
         self.takeoff_target = None        # np (3,), set from the scenario
         self.hold_target = None           # np (3,), position to hold when not in mission
+        self.homing = False               # ~/home: flying back to takeoff_target
         self.state = FlightState.IDLE
         self.position = None              # np (3,) ENU, None until first odometry
         self.orientation = (0.0, 0.0, 0.0, 1.0)  # (x,y,z,w), identity until first odometry
@@ -415,6 +418,11 @@ class SwarmCommander(Node):
         # (lobe A CCW, through the crossing, lobe B CW, back), starting at the
         # two far ends; senses: +1 / -1 = each drone's direction along the
         # eight ([1,-1] head-on at the crossing, [1,1] a side-by-side merge).
+        # phase_offset: how far drone_2 runs ahead of drone_1 along the
+        # eight, as a fraction of one eight -- 0.5 (default): the two meet at
+        # the crossing every half period; 0.25 with senses [1,1]: they never
+        # meet (carrots stay >= 2R apart). Takeoff stays at the far ends:
+        # drone_2 just waits there (0.5 - offset) of a period after /start.
         # drone_3 holds intruder_start unless hand-flown.
         self.declare_parameter('figure_eight_center', [0.0, 0.0, 1.5])
         self.declare_parameter('figure_eight_radius_m', 1.0)
@@ -423,6 +431,7 @@ class SwarmCommander(Node):
         self.declare_parameter('figure_eight_tilt_deg', 30.0)
         self.declare_parameter('figure_eight_senses', [1.0, -1.0])
         self.declare_parameter('figure_eight_track_gain', 1.0)
+        self.declare_parameter('figure_eight_phase_offset', 0.5)
         self.declare_parameter('figure_eight_intruder_start', [-2.0, 0.0, 1.5])
         self.declare_parameter('figure_eight_intruder_cbf_exempt', True)
         # goal_sequence scenario: 'sequence_steps' lists step names; each name
@@ -999,6 +1008,8 @@ class SwarmCommander(Node):
                 senses=np.array(
                     self.get_parameter('figure_eight_senses').value),
                 track_gain=float(self.get_parameter('figure_eight_track_gain').value),
+                phase_offset=float(
+                    self.get_parameter('figure_eight_phase_offset').value),
                 intruder_start=np.array(
                     self.get_parameter('figure_eight_intruder_start').value),
                 intruder_cbf_exempt=bool(
@@ -1167,7 +1178,9 @@ class SwarmCommander(Node):
                 f'{sc.centers[1].round(2).tolist()}, radius {sc.radius:.2f} m, '
                 f'crossing at {sc.touching_point.round(2).tolist()}; '
                 f'{speed:.2f} m/s -> eight {4 * np.pi * sc.radius / max(speed, 1e-6):.1f} s, '
-                f'meeting every {2 * np.pi * sc.radius / max(speed, 1e-6):.1f} s, '
+                f'meeting every {2 * np.pi * sc.radius / max(speed, 1e-6):.1f} s '
+                f'(phase offset {sc.phase_offset:.2f} of an eight; 0.25 with '
+                f'equal senses = no meeting), '
                 f'centripetal {speed * speed / sc.radius:.1f} m/s2 '
                 f'(2r keep-out = {2 * self.cbf_safety_radius:.2f} m)')
         if scenario_name == 'goal_sequence':
@@ -1400,6 +1413,7 @@ class SwarmCommander(Node):
         self.create_service(Trigger, '~/takeoff', self.handle_takeoff)
         self.create_service(Trigger, '~/start', self.handle_start)
         self.create_service(Trigger, '~/hold', self.handle_hold)
+        self.create_service(Trigger, '~/home', self.handle_home)
         self.create_service(Trigger, '~/land', self.handle_land)
         self.create_service(Trigger, '~/reset_fence', self.handle_reset_fence)
 
@@ -2063,6 +2077,7 @@ class SwarmCommander(Node):
                     f'{d.name}: no odometry yet, refusing takeoff')
                 continue
             d.state = FlightState.ARMING
+            d.homing = False
             d.arming_start = now
             d.arming_steps_done = set()
             d.hold_target = d.takeoff_target.copy()
@@ -2105,6 +2120,7 @@ class SwarmCommander(Node):
         self.scenario.reset_tracking()
         for d in self.drones:
             d.ref = None                # seed from where the drone IS, now
+            d.homing = False
         response.success = True
         response.message = f'scenario "{self.scenario_name}" running'
         self.get_logger().info(response.message)
@@ -2117,6 +2133,7 @@ class SwarmCommander(Node):
             if d.commanded and d.position is not None \
                     and d.state in (FlightState.ASCEND, FlightState.ACTIVE):
                 d.hold_target = self.stop_point(d)
+                d.homing = False
                 d.ref = None
                 d.state = FlightState.ACTIVE
                 ahead = float(np.linalg.norm(d.hold_target - d.position))
@@ -2128,12 +2145,58 @@ class SwarmCommander(Node):
             self.get_logger().info(response.message)
         return self._record_command('hold', response)
 
+    def handle_home(self, request, response):
+        """Stop the scenario and fly every drone back to its takeoff point.
+
+        Every commanded drone in the air (teleop ones included: the sticks go
+        dead with the mission) gets its takeoff target -- the scenario's
+        initial position -- as hold target and flies there on the hold law,
+        at the scenario speed instead of the hold law's cbf_max_speed_mps,
+        then holds. The CBF stays on for the way back. ~/start runs the
+        scenario again from there, ~/hold stops a drone on its way, ~/land
+        brings them down where they went up. A drone still climbing is
+        already on its way there and is left alone.
+        """
+        if self.duplicate_commander:
+            response.success = False
+            response.message = ('REFUSED: another swarm_commander is running '
+                                '(ros2 node list) — kill it first')
+            return self._record_command('home', response)
+        if self.fence_breached:
+            response.success = False
+            response.message = 'geofence breached — call ~/reset_fence first'
+            return self._record_command('home', response)
+        homing = []
+        climbing = []
+        for d in self.drones:
+            if not d.commanded or d.position is None:
+                continue
+            if d.state == FlightState.ASCEND:
+                climbing.append(d.name)
+            elif d.state == FlightState.ACTIVE:
+                d.hold_target = d.takeoff_target.copy()
+                d.homing = True
+                d.ref = None
+                away = float(np.linalg.norm(d.hold_target - d.position))
+                homing.append(f'{d.name} ({away:.1f} m)')
+        if homing or climbing:
+            self.mission_active = False
+        response.success = bool(homing or climbing)
+        response.message = ('homing: ' + ', '.join(homing + [
+            f'{n} (still climbing)' for n in climbing])
+            + ' — holding at the takeoff points') if response.success \
+            else 'no airborne drone to send home'
+        if response.success:
+            self.get_logger().info(response.message)
+        return self._record_command('home', response)
+
     def handle_land(self, request, response):
         self.mission_active = False
         landing = []
         for d in self.drones:
             if d.commanded and d.state in (FlightState.ASCEND, FlightState.ACTIVE):
                 d.state = FlightState.LANDING
+                d.homing = False
                 d.ref = None
                 landing.append(d.name)
         response.success = bool(landing)
@@ -2568,9 +2631,15 @@ class SwarmCommander(Node):
                     # pulled a fast drone back to where it was when hold
                     # was called (bag run_041842: a 1.5 m bounce). Evaluated
                     # at the reference point, not the drone: see profile_point.
+                    # ~/home flies back at the scenario speed; any other
+                    # hold target (stop point, fence latch) ends the homing.
+                    hold_speed = self.cbf_max_speed
+                    if d.homing and np.array_equal(d.hold_target, d.takeoff_target):
+                        hold_speed = min(hold_speed, max(
+                            float(self.scenario.nominal_speed), 0.1))
                     nominal[i] = seek_velocity(
                         self.profile_point(d)[None], d.hold_target[None],
-                        self.cbf_max_speed, self.scenario.tracker.accel,
+                        hold_speed, self.scenario.tracker.accel,
                         1.0 / max(self.hover_kp, 1e-3))[0]
                 # CBF-exempt list (config): leave this drone's command
                 # uncorrected while it flies. Union with the scenario's own

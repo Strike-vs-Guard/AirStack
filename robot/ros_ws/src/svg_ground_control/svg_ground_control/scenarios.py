@@ -666,6 +666,20 @@ class FigureEightScenario(Scenario):
     heading opposite ways and meet HEAD-ON at the crossing; ``[+1, +1]`` has
     them arrive side by side with parallel velocities (a merge).
 
+    ``phase_offset`` is how far along the eight drone 1 runs ahead of drone
+    0 once both are moving, as a fraction of one eight (default 0.5 = the
+    conflict above). The takeoff points never change -- both always start at
+    their far ends, half an eight apart; any other offset is reached by one
+    carrot WAITING at its far end at mission start (offset < 0.5: drone 1
+    waits ``(0.5 - offset)`` of an eight period, offset > 0.5: drone 0 waits
+    ``(offset - 0.5)``). With the SAME sense, 0.25 removes the conflict:
+    drone 1 leaves a quarter period late, just as drone 0 comes through the
+    crossing, so one drone is at a far end whenever the other is at the
+    crossing and the carrots never come closer than the smaller of
+    ``2 * radius`` and ``center_distance``. With opposite senses the two run
+    the same closed path against each other and meet head-on whatever the
+    offset (it only moves where).
+
     The path is TIME-parametrized (``s = s0 +/- omega * t``, ``omega =
     nominal_speed / radius``): the carrot keeps moving while the CBF pushes a
     drone off the eight, so it is pulled back into the same conflict at the
@@ -682,7 +696,8 @@ class FigureEightScenario(Scenario):
     def __init__(self, *args, center: np.ndarray, radius: float = 1.0,
                  center_distance: float = 2.0, axis_deg: float = 90.0,
                  tilt_deg: float = 30.0, senses=(1.0, -1.0),
-                 track_gain: float = 1.0, intruder_start: np.ndarray,
+                 track_gain: float = 1.0, phase_offset: float = 0.5,
+                 intruder_start: np.ndarray,
                  intruder_cbf_exempt: bool = True, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         if self.num_drones != 3:
@@ -709,6 +724,11 @@ class FigureEightScenario(Scenario):
                                    self._center + 0.5 * self._gap * self._d])
         # Start phases: far end of lobe A (s = pi) and of lobe B (s = 3 pi).
         self._phase0 = np.array([np.pi, 3.0 * np.pi])
+        # Running separation other than half an eight: one carrot waits at
+        # its far end until the other has advanced this much path phase.
+        self._phase_offset = float(phase_offset) % 1.0
+        lag = (0.5 - self._phase_offset) * 4.0 * np.pi
+        self._wait = np.array([max(0.0, -lag), max(0.0, lag)])
         self._t = 0.0
         self._omega = self.nominal_speed / self._radius
 
@@ -720,6 +740,16 @@ class FigureEightScenario(Scenario):
     @property
     def radius(self) -> float:
         return self._radius
+
+    @property
+    def phase_offset(self) -> float:
+        """How far drone 1 runs ahead of drone 0 (fraction of an eight)."""
+        return self._phase_offset
+
+    @property
+    def waiting(self) -> np.ndarray:
+        """Per lobe drone: True while its carrot still waits at its far end."""
+        return self._omega * self._t < self._wait
 
     @property
     def touching_point(self) -> np.ndarray:
@@ -752,7 +782,8 @@ class FigureEightScenario(Scenario):
     @property
     def phases(self) -> np.ndarray:
         """Current path phase of the two lobe drones' carrots (rad, 0..4 pi)."""
-        return (self._phase0 + self._senses * self._omega * self._t) % (4.0 * np.pi)
+        advance = np.maximum(0.0, self._omega * self._t - self._wait)
+        return (self._phase0 + self._senses * advance) % (4.0 * np.pi)
 
     @property
     def cbf_exempt_indices(self) -> list:
@@ -786,8 +817,12 @@ class FigureEightScenario(Scenario):
         self._acceleration[:] = 0.0
         goals = np.zeros((self.num_drones, 3))
         phases = self.phases
+        waiting = self.waiting
         for i in (0, 1):
             pos, vel, acc = self._carrot(phases[i], self._senses[i])
+            if waiting[i]:             # carrot parked at the far end
+                vel = np.zeros(3)
+                acc = np.zeros(3)
             goals[i] = pos
             tracked = refs is not None and bool(np.isfinite(refs[i]).all())
             at = refs[i] if tracked else positions[i]
@@ -1404,7 +1439,8 @@ def make_scenario(
             ``initial_goals`` for goal, ``holder_positions`` /
             ``intruder_waypoints`` for squeeze, ``center`` / ``radius`` /
             ``center_distance`` / ``axis_deg`` / ``tilt_deg`` /
-            ``senses`` / ``track_gain`` / ``intruder_start`` for
+            ``senses`` / ``track_gain`` / ``phase_offset`` /
+            ``intruder_start`` for
             figure_eight, ``steps`` / ``step_names`` / ``dwell_s`` /
             ``arrival_m`` / ``loop`` / ``advance`` / ``period_s`` for
             goal_sequence, ``waypoints`` / ``avoider_routes`` / ``jitter`` /

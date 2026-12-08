@@ -246,6 +246,37 @@ def test_status_records_lifecycle_outcomes() -> None:
         node.destroy_node()
 
 
+def test_home_sends_every_airborne_drone_to_its_takeoff_point_and_holds() -> None:
+    import numpy as np
+    node = make_commander()
+    try:
+        # nothing airborne: refused
+        resp = node.handle_home(Trigger.Request(), Trigger.Response())
+        assert resp.success is False
+        for d in node.drones:
+            d.state = FlightState.ACTIVE
+            d.position = d.takeoff_target + np.array([1.0, -2.0, 0.3])
+            d.ref = d.position.copy()
+        node.mission_active = True
+        resp = node.handle_home(Trigger.Request(), Trigger.Response())
+        assert resp.success is True and resp.message.startswith('homing: ')
+        assert node.mission_active is False
+        assert node.build_status()["last_command"]["name"] == "home"
+        for d in node.drones:
+            assert d.commanded and d.homing and d.state == FlightState.ACTIVE
+            np.testing.assert_allclose(d.hold_target, d.takeoff_target)
+            assert d.ref is None
+        # ~/hold on the way back stops the homing
+        node.handle_hold(Trigger.Request(), Trigger.Response())
+        assert not any(d.homing for d in node.drones)
+        # refused while the geofence latch is set
+        node.fence_breached = True
+        resp = node.handle_home(Trigger.Request(), Trigger.Response())
+        assert resp.success is False and 'reset_fence' in resp.message
+    finally:
+        node.destroy_node()
+
+
 def test_status_publisher_can_be_disabled() -> None:
     node = make_commander(status_rate_hz=0.0)
     try:

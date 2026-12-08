@@ -257,6 +257,34 @@ def test_figure_eight_carrots_meet_at_the_crossing_and_swap_lobes() -> None:
     assert np.dot(v[0], v[1]) < 0.0
 
 
+def test_figure_eight_quarter_phase_offset_removes_the_conflict() -> None:
+    sc = make_eight(senses=[1.0, 1.0], phase_offset=0.25)
+    # takeoff layout unchanged: the two far ends
+    np.testing.assert_allclose(sc.initial_positions(),
+                               make_eight().initial_positions())
+    # drone 1's carrot waits there, at rest, while drone 0 runs to the crossing
+    sc.reset_tracking()
+    p = sc.initial_positions().copy()
+    refs = np.array([p[0], p[1], [np.nan] * 3])
+    v = sc.nominal_velocity(p, references=refs, dt=0.05)
+    assert list(sc.waiting) == [False, True]
+    np.testing.assert_allclose(v[1], 0.0, atol=1e-9)
+    np.testing.assert_allclose(sc.nominal_acceleration[1], 0.0, atol=1e-9)
+    assert np.linalg.norm(v[0]) == pytest.approx(1.5, rel=0.1)
+    for _ in range(int(np.pi / 1.5 / 0.05) + 2):   # a quarter period
+        sc.nominal_velocity(p, dt=0.05)
+    assert not sc.waiting.any()
+    np.testing.assert_allclose(sc.goals[0], sc.touching_point, atol=0.2)
+    gap, _, lobes = _run_carrots(sc, laps=2.0)
+    assert gap >= 2.0 - 1e-6                       # never closer than 2R
+    assert set(lobes) == {0, 1}                    # still the whole eight
+    # the default never waits
+    assert not make_eight().waiting.any()
+    # opposite senses still meet, whatever the offset
+    gap, cos_angle, _ = _run_carrots(make_eight(phase_offset=0.25), laps=1.0)
+    assert gap < 0.05 and cos_angle < -0.99
+
+
 def test_figure_eight_tracked_rows_get_the_centripetal_feedforward() -> None:
     sc = make_eight()
     p = sc.initial_positions().copy()
