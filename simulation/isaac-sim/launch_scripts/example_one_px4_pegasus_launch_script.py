@@ -144,7 +144,7 @@ def resolve_spawn_yaw_from_env(default=0.0):
 
 def resolve_lidar_from_env(default_config="ouster_os1", default_min_range=0.75):
     """ISAAC_SIM_LIDAR_CONFIG (an alias of add_rtx_lidar_subgraph, e.g. ouster_os0) and
-    ISAAC_SIM_LIDAR_MIN_RANGE (m). Unset -> the defaults."""
+    ISAAC_SIM_LIDAR_MIN_RANGE (m). Unset -> the defaults; "none" -> no lidar."""
     config = os.environ.get("ISAAC_SIM_LIDAR_CONFIG", "").strip() or default_config
     raw = os.environ.get("ISAAC_SIM_LIDAR_MIN_RANGE", "").strip()
     try:
@@ -332,17 +332,22 @@ class PegasusApp:
         )
 
         # Add an RTX OmniLidar subgraph to the drone (config + variant via alias)
+        # ISAAC_SIM_LIDAR_CONFIG=none: no lidar. Its RigidBodyAPI has no mass set and no
+        # collider, so PhysX gives it the 1 kg default, fixed-jointed to the body.
         lidar_config, lidar_min_range = resolve_lidar_from_env()
-        add_rtx_lidar_subgraph(
-            parent_graph_handle=graph_handle,
-            drone_prim="/World/base_link",
-            robot_name="robot_1",
-            lidar_config=lidar_config,
-            lidar_topic_name="point_cloud_raw",
-            lidar_offset=[0.0, 0.0, 0.025],  # X, Y, Z offset from drone base_link
-            lidar_rotation_offset=[0.0, 0.0, 0.0],
-            min_range=lidar_min_range,
-        )
+        if lidar_config.lower() == "none":
+            carb.log_warn("ISAAC_SIM_LIDAR_CONFIG=none: no lidar attached.")
+        else:
+            add_rtx_lidar_subgraph(
+                parent_graph_handle=graph_handle,
+                drone_prim="/World/base_link",
+                robot_name="robot_1",
+                lidar_config=lidar_config,
+                lidar_topic_name="point_cloud_raw",
+                lidar_offset=[0.0, 0.0, 0.025],  # X, Y, Z offset from drone base_link
+                lidar_rotation_offset=[0.0, 0.0, 0.0],
+                min_range=lidar_min_range,
+            )
 
         self.play_on_start = os.environ.get("PLAY_SIM_ON_START", "true").lower() == "true"
 

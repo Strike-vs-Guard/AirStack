@@ -44,7 +44,7 @@ done
 rm -f "$TP"
 env PUBLISH_TRUE_POSE=/isaac-sim/AirStack/$TP PEGASUS_TRUE_ODOMETRY=1 COMPOSE_PROFILES=desktop,isaac-sim-livestream AUTOLAUNCH=true \
   ISAAC_SIM_LIVESTREAM=true ISAAC_SIM_SCENE=/isaac-sim/AirStack/scenes/pixelhj/$SCENE \
-  ${SPAWN:+ISAAC_SIM_SPAWN_XY=$SPAWN} ${SPAWN_YAW:+ISAAC_SIM_SPAWN_YAW=$SPAWN_YAW} ISAAC_SIM_ROOM_LIGHT=$ROOM_LIGHT ISAAC_SIM_THRUST_SCALE=1.1336 ./airstack.sh up || exit 1
+  ${SPAWN:+ISAAC_SIM_SPAWN_XY=$SPAWN} ${SPAWN_YAW:+ISAAC_SIM_SPAWN_YAW=$SPAWN_YAW} ISAAC_SIM_ROOM_LIGHT=$ROOM_LIGHT ISAAC_SIM_LIDAR_CONFIG=none ISAAC_SIM_THRUST_SCALE=0.7337 ./airstack.sh up || exit 1
 ./airstack.sh ready || exit 1
 cd "$PIXELHJ"
 docker exec -d $C bash -c "source /opt/ros/jazzy/setup.bash; export ROS_DOMAIN_ID=1; ros2 launch foxglove_bridge foxglove_bridge_launch.xml port:=8765 > /tmp/fox8765.log 2>&1"

@@ -49,7 +49,7 @@ if [ -z "$NO_UP" ]; then
   rm -f "$TP"
   env PUBLISH_TRUE_POSE=/isaac-sim/AirStack/$TP COMPOSE_PROFILES=desktop,isaac-sim-livestream AUTOLAUNCH=true \
     ISAAC_SIM_LIVESTREAM=true ISAAC_SIM_SCENE=/isaac-sim/AirStack/scenes/pixelhj/$SCENE \
-    ${SPAWN:+ISAAC_SIM_SPAWN_XY=$SPAWN} ISAAC_SIM_ROOM_LIGHT=$ROOM_LIGHT ISAAC_SIM_THRUST_SCALE=1.1336 ./airstack.sh up || exit 1
+    ${SPAWN:+ISAAC_SIM_SPAWN_XY=$SPAWN} ISAAC_SIM_ROOM_LIGHT=$ROOM_LIGHT ISAAC_SIM_LIDAR_CONFIG=none ISAAC_SIM_THRUST_SCALE=0.7337 ./airstack.sh up || exit 1
   ./airstack.sh ready || exit 1
   docker exec $C bash -c "$ROS; for pv in MPC_Z_VEL_MAX_DN:12.0 MPC_Z_VEL_MAX_UP:12.0 MPC_ACC_DOWN_MAX:6.0 MPC_ACC_UP_MAX:6.0 ${PX4_PARAMS:-}; do for try in 1 2 3 4 5 6; do timeout 10 ros2 param set /robot_1/interface/mavros/param \${pv%%:*} \${pv#*:} | tail -1; g=\$(timeout 8 ros2 param get /robot_1/interface/mavros/param \${pv%%:*} | tail -1); echo \"\${pv%%:*} = \$g\"; echo \"\$g\" | grep -q \"is: \${pv#*:}\$\" && break; sleep 3; done; done"
 fi
