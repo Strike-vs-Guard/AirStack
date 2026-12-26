@@ -59,6 +59,8 @@ services:
       - PEGASUS_ODOM_NOISE_V=${PEGASUS_ODOM_NOISE_V:-}
       - PEGASUS_ODOM_NOISE_TAU=${PEGASUS_ODOM_NOISE_TAU:-}
       - PEGASUS_ODOM_NOISE_SEED=${PEGASUS_ODOM_NOISE_SEED:-}
+      - PEGASUS_STEP_LOG=${PEGASUS_STEP_LOG:-}
+      - PEGASUS_VEHICLE_JSON=${PEGASUS_VEHICLE_JSON:-}
       # Multiplier on every rotor's thrust constant (empty = unchanged).
       - ISAAC_SIM_THRUST_SCALE=${ISAAC_SIM_THRUST_SCALE:-}
       # Pegasus physics tuning — read by pegasus/simulator/params.py
